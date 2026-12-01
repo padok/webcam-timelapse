@@ -18,7 +18,13 @@
     "previous": "Vorheriges Bild",
     "next": "Nächstes Bild",
     "speed": "Wiedergabegeschwindigkeit {v}x",
-    "now": "Zur Gegenwart springen"
+    "now": "Zur Gegenwart springen",
+    "previous_day": "Vorheriger Tag",
+    "next_day": "Nächster Tag",
+    "day": "Tag",
+    "fullscreen_close": "Vollbild schließen",
+    "loop_on": "Tag wiederholen",
+    "loop_off": "Am Ende des Tages anhalten"
   },
   "track": {
     "label": "Position auf der Zeitleiste"
@@ -59,7 +65,11 @@
       "overlay_title": "Wird über den Messwerten angezeigt. Leer lassen für keine Überschrift.",
       "overlay_title_left": "Wird über den Messwerten angezeigt. Leer lassen für keine Überschrift.",
       "show_sun": "Hinterlegt die Stunden zwischen Sonnenuntergang und Sonnenaufgang in der Zeitleiste und in den Diagrammen, nach dem Standort deines Home Assistant.",
-      "show_export": "Fügt der Wiedergabeleiste eine Export-Schaltfläche hinzu. Das Video wird von Home Assistant gerendert und im Medienordner gespeichert."
+      "show_export": "Fügt der Wiedergabeleiste eine Export-Schaltfläche hinzu. Das Video wird von Home Assistant gerendert und im Medienordner gespeichert.",
+      "day_timeline": "Der Zeitregler umfasst den gewählten Tag, mit Datumsauswahl und Tagespfeilen. Aus: ein Zeitregler über das ganze Archiv.",
+      "loop": "Am Ende des Tages (oder des Archivs) beginnt die Wiedergabe wieder beim ersten Bild.",
+      "tap_fullscreen": "Aus: Antippen des Bildes öffnet den Dialog der Kamera.",
+      "show_name": "Wird gezeigt, wenn kein Titel gesetzt ist."
     },
     "deflicker": "Helligkeit glätten",
     "show_icon": "Symbol anzeigen",
@@ -84,7 +94,10 @@
       "no_marks": "Ohne Markierungen",
       "autoplay": "Startet automatisch",
       "export_on": "Videoexport",
-      "export_off": "Ohne Videoexport"
+      "export_off": "Ohne Videoexport",
+      "one_day": "Ein Tag",
+      "whole_archive": "Ganzes Archiv",
+      "loops": "Endlos"
     },
     "new_entity": "Neue Entität",
     "color_default": "Akzentfarbe des Designs",
@@ -92,13 +105,24 @@
     "row_helper": {
       "show_icon": "Verwendet das Symbol der Entität aus Home Assistant.",
       "graph_hours": "Folgt dem Diagramm-Zeitraum der Karte, solange du ihn hier nicht änderst."
+    },
+    "day_timeline": "Ein Tag auf einmal",
+    "loop": "Endlos abspielen",
+    "tap_fullscreen": "Antippen für Vollbild",
+    "title_size": "Titelgröße",
+    "show_name": "Kameranamen zeigen",
+    "sizes": {
+      "small": "Klein",
+      "medium": "Mittel",
+      "large": "Groß"
     }
   },
   "actions": {
     "show_camera": "Kameradetails anzeigen",
     "show_entity": "Details für {v} anzeigen",
     "hide_readings": "Messwerte ausblenden",
-    "show_readings": "Messwerte einblenden"
+    "show_readings": "Messwerte einblenden",
+    "show_fullscreen": "Im Vollbild zeigen"
   },
   "export": {
     "open": "Video exportieren",

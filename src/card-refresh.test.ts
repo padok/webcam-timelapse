@@ -152,8 +152,7 @@ async function mountPreview(
 }
 
 const playLabel = (el: Card): string | undefined =>
-  (el.shadowRoot?.querySelector(".controls .play") as (HTMLElement & { label?: string }) | null)
-    ?.label;
+  (el.shadowRoot?.querySelector(".play") as (HTMLElement & { label?: string }) | null)?.label;
 
 describe("edit-dialog preview", () => {
   // The element is there whatever the version; whether it shows is

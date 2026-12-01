@@ -108,6 +108,14 @@ export interface OverlayEntityConfig {
 export interface WebcamTimelapseCardConfig extends LovelaceCardConfig {
   camera_entity: string;
   title?: string;
+  /**
+   * How large the name over the picture is drawn. Small by default: the
+   * card's own title used to be the ha-card header, whose large type
+   * wrapped a two-word name over two lines on a phone.
+   */
+  title_size?: "small" | "medium" | "large";
+  /** Show the camera's name when no `title` is set. */
+  show_name?: boolean;
   autoplay?: boolean;
   speed?: number;
   show_dayticks?: boolean;
@@ -120,6 +128,17 @@ export interface WebcamTimelapseCardConfig extends LovelaceCardConfig {
    * tell which it is looking at.
    */
   show_sun?: boolean;
+  /**
+   * Scrub one day at a time, with a date picker and day arrows over it,
+   * instead of one long scrubber across the whole archive. On by default:
+   * at ten-minute capture a fortnight is 2,000 frames on a bar a phone
+   * draws 300 px wide, which leaves the thumb nothing to aim at.
+   */
+  day_timeline?: boolean;
+  /** Start the day (or the archive) again from its first frame at the end. */
+  loop?: boolean;
+  /** A tap on the picture shows it full screen rather than the camera dialog. */
+  tap_fullscreen?: boolean;
   /** Width of the sparkline's window in hours, centred on the playhead. */
   graph_hours?: number;
   /**

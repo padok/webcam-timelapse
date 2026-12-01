@@ -49,7 +49,7 @@ function formatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.Da
  * locale whose short date format IS ISO-8601, so this yields a directly
  * comparable string without hand-assembling parts.
  */
-function localDate(slot: number, timeZone: string): string {
+export function localDate(slot: number, timeZone: string): string {
   return formatter("en-CA", {
     timeZone,
     year: "numeric",
@@ -65,7 +65,7 @@ function localDate(slot: number, timeZone: string): string {
  * arithmetic, so it stays correct across DST for the same reason the day
  * scan does: the formatter knows the rules, we do not.
  */
-function secondsOfLocalDay(slot: number, timeZone: string): number {
+export function secondsOfLocalDay(slot: number, timeZone: string): number {
   const parts = formatter("en-GB", {
     timeZone,
     hour: "2-digit",
@@ -130,7 +130,7 @@ export function labelEvery(dayCount: number, trackPx: number, minLabelPx: number
 const DAY_SCAN_SAMPLE_SECONDS = 6 * 3600;
 
 /** Grid positions where the local date changes, with the new date. */
-function dateBoundaries(
+export function dateBoundaries(
   t0: number,
   step: number,
   count: number,

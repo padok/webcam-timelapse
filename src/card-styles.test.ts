@@ -757,7 +757,7 @@ describe("timeline markup order", () => {
     // sibling it would anchor to the card instead and sit over the
     // timeline.
     const stage = cardSource.indexOf('class="stage"');
-    const controls = cardSource.indexOf("${this.renderControls()}");
+    const controls = cardSource.indexOf("this.renderControls()");
 
     expect(stage).toBeGreaterThan(-1);
     expect(controls).toBeGreaterThan(stage);

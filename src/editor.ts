@@ -149,7 +149,11 @@ export class WebcamTimelapseCardEditor extends LitElement implements LovelaceCar
     const data: Data = Object.fromEntries(
       visible.map((field) => [field.name, (shown as Data)[field.name]]),
     );
-    const schema = visible.map(({ name, selector, required }) => ({ name, selector, required }));
+    const schema = visible.map(({ name, selector, required }) => ({
+      name,
+      selector: this.localiseSelector(selector),
+      required,
+    }));
     return html`<ha-form
       .hass=${this.hass}
       .data=${data}
@@ -165,6 +169,22 @@ export class WebcamTimelapseCardEditor extends LitElement implements LovelaceCar
         if (Object.keys(changes).length > 0) this.applyChanges(changes);
       }}
     ></ha-form>`;
+  }
+
+  /** A select whose option labels are translation keys, translated. */
+  private localiseSelector(selector: Record<string, unknown>): Record<string, unknown> {
+    const select = selector.select as { options?: { value: unknown; label: string }[] } | undefined;
+    if (!select?.options) return selector;
+    return {
+      ...selector,
+      select: {
+        ...select,
+        options: select.options.map((option) => ({
+          ...option,
+          label: option.label.startsWith("editor.") ? this.t(option.label) : option.label,
+        })),
+      },
+    };
   }
 
   // --- groups ---------------------------------------------------------

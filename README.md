@@ -165,8 +165,13 @@ Every option is also in the visual editor.
 | Option | Default | What it does |
 |---|---|---|
 | `camera_entity` | — | Required. A Webcam Timelapse camera, `camera.<name>_live_view` |
-| `title` | — | Card heading |
+| `title` | — | Name shown in one line above the picture |
+| `title_size` | `small` | `small`, `medium` or `large` |
+| `show_name` | `true` | Show the camera's name above the picture when no `title` is set |
 | `autoplay` | `false` | Start playing when the card loads |
+| `day_timeline` | `true` | Scrub one day at a time, with a date picker and day arrows. `false` gives one scrubber across the whole archive |
+| `loop` | `true` | At the end of the day (or the archive) start again from its first frame. The repeat button next to the speed changes it, and this browser remembers your choice per camera |
+| `tap_fullscreen` | `true` | A tap on the picture shows it full screen. `false` opens the camera's dialog instead |
 | `speed` | `32` | Playback speed: 1, 2, 4, 8, 16, 32 or 64 |
 | `show_dayticks` | `true` | Show day markers on the scrubber |
 | `show_graph` | `true` | Show sparklines for rows with `graph: true` |
@@ -179,7 +184,9 @@ Every option is also in the visual editor.
 | `entities_left` | — | Readings for a second, bottom-left block |
 | `overlay_title_left` | — | Heading above `entities_left` |
 
-**Controls sit over the picture:** play, step one frame, cycle the speed, jump back to now. Drag the bar below to scrub. Arrow keys, Home, End and Page Up/Down work too. The scrubber is a real slider, so your keyboard and screen reader treat it as one.
+**Controls sit under the picture.** The first row picks the day: ‹ and › page to the previous or next day at the same clock time, the date opens a calendar, and next to it are the speed, **Live** (back to the newest frame, filled while you are on it) and the export button. The second row plays, steps one frame and scrubs through that day, with the clock time on the right. Play runs the day in a loop. Tap the picture to see the frame full screen; tap again or press Escape to close it.
+
+**With `day_timeline: false`** the controls sit over the picture instead — play, step one frame, cycle the speed, jump back to now — and the bar below scrubs the whole archive. Arrow keys, Home, End and Page Up/Down work too. The scrubber is a real slider, so your keyboard and screen reader treat it as one.
 
 **Above 16× the card skips frames.** A browser decodes about thirty images a second, so faster speeds cover more ground per frame instead of painting every one. The motion stays smooth and the steps get bigger.
 

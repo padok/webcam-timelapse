@@ -74,6 +74,9 @@ export const cardStyles = css`
     min-block-size: 96px;
   }
   ha-card.fixed-height .timeline,
+  ha-card.fixed-height .name,
+  ha-card.fixed-height .dayrow,
+  ha-card.fixed-height .timerow,
   ha-card.fixed-height .warning {
     flex-shrink: 0;
   }
@@ -608,6 +611,183 @@ export const cardStyles = css`
     .speed {
       min-width: 36px;
       padding: 6px 4px;
+    }
+  }
+
+  /* --- name ------------------------------------------------------- */
+
+  /* The card's title or the camera's name, one line above the picture.
+     Not the ha-card header: its large type wrapped a two-word name over
+     two lines on a phone and cost the picture a row. */
+  .name {
+    padding: 6px 12px;
+    overflow: hidden;
+    color: var(--wtl-text);
+    font-weight: 500;
+    line-height: 1.3;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .name.small {
+    font-size: var(--ha-font-size-m, 14px);
+  }
+
+  .name.medium {
+    font-size: var(--ha-font-size-l, 16px);
+  }
+
+  .name.large {
+    font-size: var(--ha-font-size-xl, 20px);
+  }
+
+  /* --- day timeline ---------------------------------------------- */
+
+  /* Two rows under the picture instead of the pill over it: the day with
+     the buttons that are not transport, then transport and the scrubber.
+     On the card surface, so theme colours rather than the stage's white
+     on black. Wraps rather than overflows: on a narrow card the buttons
+     drop under the date instead of pushing the row past the edge. */
+  .dayrow,
+  .timerow {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 6px;
+    color: var(--wtl-text);
+    --ha-icon-button-size: 40px;
+    --mdc-icon-button-size: 40px;
+    --mdc-icon-size: 22px;
+  }
+
+  .dayrow {
+    flex-wrap: wrap;
+    padding-top: 6px;
+    /* Slimmer than the transport: a phone in portrait has to fit the
+       date and all four buttons on one line. Still over the 24 px
+       WCAG 2.5.8 minimum. */
+    --ha-icon-button-size: 36px;
+    --mdc-icon-button-size: 36px;
+    --mdc-icon-size: 20px;
+  }
+
+  .grow {
+    flex: 1;
+  }
+
+  /* The native picker: a calendar on every phone for free, and the
+     keyboard and screen reader handling that comes with it. */
+  .date {
+    block-size: 32px;
+    box-sizing: border-box;
+    padding: 0 6px;
+    border: 1px solid var(--wtl-divider);
+    border-radius: 8px;
+    background: var(--wtl-surface);
+    color: var(--wtl-text);
+    font: inherit;
+    font-size: var(--ha-font-size-m, 14px);
+    color-scheme: light dark;
+  }
+
+  .date:focus-visible,
+  .now:focus-visible {
+    outline: 2px solid var(--wtl-accent);
+    outline-offset: 2px;
+  }
+
+  /* On the card surface the speed button needs the border the pill's
+     scrim gave it for free. */
+  .dayrow .speed {
+    min-block-size: 32px;
+    border: 1px solid var(--wtl-divider);
+    border-radius: 8px;
+  }
+
+  .dayrow .speed:hover {
+    background: var(--secondary-background-color, rgba(0, 0, 0, 0.06));
+  }
+
+  /* Back to the live edge. Filled while the picture is live, so the
+     button doubles as the answer to "am I looking at now?". */
+  .now {
+    min-block-size: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--wtl-divider);
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: var(--ha-font-size-s, 12px);
+    font-weight: 500;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+
+  /* Lit while the playback repeats, the way .now is lit while live. */
+  .loop.on {
+    color: var(--wtl-accent);
+  }
+
+  .now.on {
+    border-color: var(--wtl-accent);
+    background: var(--wtl-accent);
+    color: var(--text-primary-color, #fff);
+  }
+
+  .timerow .play {
+    --ha-icon-button-size: 44px;
+    --mdc-icon-button-size: 44px;
+    --mdc-icon-size: 28px;
+  }
+
+  /* The scrubber takes what the buttons leave. min-inline-size 0, or the
+     flex item keeps its content's width and the clock is pushed off. */
+  .timerow .timeline {
+    flex: 1;
+    min-inline-size: 0;
+    margin: 4px 6px;
+  }
+
+  .clock {
+    min-inline-size: 3em;
+    text-align: end;
+    font-size: var(--ha-font-size-m, 14px);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A narrow phone: the date and the buttons tighten up, and below
+     300 px the step buttons go, as on the pill; the scrubber and the
+     arrow keys still step one frame. */
+  @container wtl-card (inline-size < 380px) {
+    .dayrow,
+    .timerow {
+      padding: 0 2px;
+      gap: 0;
+    }
+
+    .dayrow {
+      padding-top: 6px;
+    }
+
+    .date {
+      padding: 0 2px;
+      font-size: var(--ha-font-size-s, 12px);
+    }
+
+    .now {
+      padding: 0 6px;
+    }
+
+    .dayrow .speed {
+      min-width: 34px;
+      padding: 0 4px;
+    }
+  }
+
+  @container wtl-card (inline-size < 300px) {
+    .timerow .step {
+      display: none;
     }
   }
 

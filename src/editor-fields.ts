@@ -37,6 +37,20 @@ export const TOP_FIELDS: readonly EditorField[] = [
     selector: { entity: { filter: { domain: "camera", integration: "webcam_timelapse" } } },
   },
   { name: "title", selector: { text: {} } },
+  {
+    name: "title_size",
+    // Labels are translation keys; the editor resolves them (editor.ts).
+    selector: {
+      select: {
+        mode: "dropdown",
+        options: ["small", "medium", "large"].map((size) => ({
+          value: size,
+          label: `editor.sizes.${size}`,
+        })),
+      },
+    },
+  },
+  { name: "show_name", selector: { boolean: {} } },
 ];
 
 export type PlainGroup = "graphs" | "timeline" | "playback";
@@ -62,6 +76,7 @@ export const GROUP_FIELDS: Record<PlainGroup, readonly EditorField[]> = {
     },
   ],
   timeline: [
+    { name: "day_timeline", selector: { boolean: {} } },
     { name: "show_dayticks", selector: { boolean: {} } },
     { name: "show_sun", selector: { boolean: {} } },
   ],
@@ -76,6 +91,8 @@ export const GROUP_FIELDS: Record<PlainGroup, readonly EditorField[]> = {
       },
     },
     { name: "autoplay", selector: { boolean: {} } },
+    { name: "loop", selector: { boolean: {} } },
+    { name: "tap_fullscreen", selector: { boolean: {} } },
     { name: "deflicker", selector: { number: { min: 0, max: 100, step: 5, mode: "slider" } } },
     { name: "show_export", selector: { boolean: {} } },
   ],
@@ -153,16 +170,20 @@ export function groupSummary(id: GroupId, raw: WebcamTimelapseCardConfig, t: Tra
         ? t("editor.summary.graph_window", String(config.graph_hours))
         : t("editor.summary.hidden");
     case "timeline": {
-      const parts = [
+      const marks = [
         config.show_dayticks ? t("editor.summary.day_marks") : null,
         config.show_sun ? t("editor.summary.nights") : null,
       ].filter((part): part is string => part !== null);
-      return parts.length > 0 ? parts.join(" · ") : t("editor.summary.no_marks");
+      return [
+        config.day_timeline ? t("editor.summary.one_day") : t("editor.summary.whole_archive"),
+        marks.length > 0 ? marks.join(" · ") : t("editor.summary.no_marks"),
+      ].join(" · ");
     }
     case "playback":
       return [
         `${config.speed}x`,
         config.autoplay ? t("editor.summary.autoplay") : null,
+        config.loop ? t("editor.summary.loops") : null,
         config.show_export ? t("editor.summary.export_on") : t("editor.summary.export_off"),
       ]
         .filter((part): part is string => part !== null)
