@@ -20,7 +20,7 @@
 /** Luminance per grid position; null where none was recorded. */
 export type LumaSeries = (number | null)[];
 
-export interface DeflickerOptions {
+interface DeflickerOptions {
   /**
    * Half-width of the smoothing window, in frames.
    *

@@ -4,7 +4,7 @@
 // HA-internal types.
 
 /** Single entity in `hass.states`. */
-export interface HassEntity {
+interface HassEntity {
   state: string;
   attributes: Record<string, unknown> & {
     friendly_name?: string;
@@ -20,7 +20,7 @@ export interface HassEntity {
 /** Entity-registry entry (subset). `platform` is the integration domain
  *  that owns the entity — the field the entity-first card picker gates on
  *  in `getEntitySuggestion`. */
-export interface HassEntityRegistryEntry {
+interface HassEntityRegistryEntry {
   platform?: string;
   /** Which config entry owns this entity. HA's frontend already exposes
    *  this, so the card can resolve an entry_id from an entity_id without
@@ -60,7 +60,7 @@ export interface HomeAssistant {
 }
 
 /** Marker every card config extends. */
-export interface LovelaceCardConfig {
+interface LovelaceCardConfig {
   type: string;
   [key: string]: unknown;
 }
@@ -108,6 +108,13 @@ export interface OverlayEntityConfig {
 export interface WebcamTimelapseCardConfig extends LovelaceCardConfig {
   camera_entity: string;
   title?: string;
+  /**
+   * How large the name over the picture is drawn. Small by default, so a
+   * two-word name stays on one line on a phone.
+   */
+  title_size?: "small" | "medium" | "large";
+  /** Show the camera's name when no `title` is set. */
+  show_name?: boolean;
   autoplay?: boolean;
   speed?: number;
   show_dayticks?: boolean;
@@ -120,6 +127,17 @@ export interface WebcamTimelapseCardConfig extends LovelaceCardConfig {
    * tell which it is looking at.
    */
   show_sun?: boolean;
+  /**
+   * Scrub one day at a time, with a date picker and day arrows over it,
+   * instead of one long scrubber across the whole archive. On by default:
+   * at ten-minute capture a fortnight is 2,000 frames on a bar a phone
+   * draws 300 px wide, which leaves the thumb nothing to aim at.
+   */
+  day_timeline?: boolean;
+  /** Start the day (or the archive) again from its first frame at the end. */
+  loop?: boolean;
+  /** A tap on the picture shows it full screen rather than the camera dialog. */
+  tap_fullscreen?: boolean;
   /** Width of the sparkline's window in hours, centred on the playhead. */
   graph_hours?: number;
   /**

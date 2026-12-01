@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -37,25 +37,48 @@ from .const import (
     CONF_FRAMES_PATH,
     CONF_HEADERS,
     CONF_LIGHT_SETTLE,
+    CONF_MAX_SIZE_GB,
     CONF_MAX_WIDTH,
     CONF_QUALITY,
     CONF_RETENTION_DAYS,
     DEFAULT_CAPTURE_INTERVAL,
     DEFAULT_LIGHT_SETTLE,
+    DEFAULT_MAX_SIZE_GB,
     DEFAULT_MAX_WIDTH,
     DEFAULT_QUALITY,
     DEFAULT_RETENTION_DAYS,
     DOMAIN,
     STORAGE_SUBDIR,
 )
+from .disk_guard import disk_usage, get_guard
+from .disk_policy import gb_to_bytes, prune_to_size
 from .encode import ImageDecodeError, encode_webp, measure_luma
 from .lights import CaptureLights, lights_mode, lights_window
+from .schedule import active_window, is_active
 
 _LOGGER = logging.getLogger(__name__)
 
 _ISSUE_CAMERA_OFFLINE = "camera_offline"
+_ISSUE_FRAMES_PUBLIC = "frames_public"
 
 type WebcamTimelapseConfigEntry = ConfigEntry["WebcamTimelapseCoordinator"]
+
+
+def _free_percent(path: Path) -> float | None:
+    """Free share of the disk holding ``path``, or None if unreadable."""
+    try:
+        free, total = disk_usage(path)
+    except OSError:
+        return None
+    return round(free * 100 / total, 1) if total else None
+
+
+def entry_frames_dir(
+    hass: HomeAssistant, entry_id: str, config: Mapping[str, Any]
+) -> Path:
+    """Where an entry keeps its frames: its storage folder, else its own."""
+    custom = config.get(CONF_FRAMES_PATH)
+    return Path(custom) if custom else Path(hass.config.path(STORAGE_SUBDIR)) / entry_id
 
 
 def capture_second_for(entry_id: str) -> int:
@@ -101,6 +124,9 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.retention_days: int = config.get(
             CONF_RETENTION_DAYS, DEFAULT_RETENTION_DAYS
         )
+        self.max_size_gb: float = float(
+            config.get(CONF_MAX_SIZE_GB, DEFAULT_MAX_SIZE_GB) or 0
+        )
         self.max_width: int = config.get(CONF_MAX_WIDTH, DEFAULT_MAX_WIDTH)
         self.quality: int = config.get(CONF_QUALITY, DEFAULT_QUALITY)
         self.verify_ssl: bool = config.get(CONF_VERIFY_SSL, True)
@@ -112,12 +138,9 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             aiohttp.encode_basic_auth(username, password or "") if username else None
         )
 
-        custom_path = config.get(CONF_FRAMES_PATH)
-        self.frames_dir: Path = (
-            Path(custom_path)
-            if custom_path
-            else Path(hass.config.path(STORAGE_SUBDIR)) / entry.entry_id
-        )
+        self.frames_dir: Path = entry_frames_dir(hass, entry.entry_id, config)
+
+        self.active_window = active_window(config)
 
         self.step: int = self.interval_minutes * 60
         self.capture_second: int = capture_second_for(entry.entry_id)
@@ -174,6 +197,29 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             lambda: self.frames_dir.mkdir(parents=True, exist_ok=True)
         )
 
+        # The setup and options forms refuse a storage folder inside www;
+        # an entry saved before they did is flagged here instead.
+        issue_id = f"{_ISSUE_FRAMES_PUBLIC}_{self._entry.entry_id}"
+        if await self.hass.async_add_executor_job(
+            frame_store.in_public_www,
+            self.frames_dir,
+            Path(self.hass.config.path("www")),
+        ):
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR,
+                translation_key=_ISSUE_FRAMES_PUBLIC,
+                translation_placeholders={
+                    "entry_title": self._entry.title,
+                    "path": str(self.frames_dir),
+                },
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+
         # Every allowed interval divides 60, so this lands on a clean
         # wall-clock grid. The second is this entry's own: late enough for
         # the camera to finish writing the frame it publishes on the minute
@@ -212,6 +258,15 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_tick(self, now: datetime) -> None:
         """Grid tick — request a refresh that performs a capture."""
         if self.paused:
+            return
+        # Outside the active hours the slot is simply left empty. Not a
+        # pause: the camera stays online, and the grid keeps its phase so
+        # the first frame of the morning lands on the usual boundary.
+        if not is_active(self.active_window, now):
+            return
+        # The disk-space rule is holding captures (stop_capture): the slot
+        # stays empty until there is room again.
+        if (guard := get_guard(self.hass)) is not None and guard.capture_blocked:
             return
         self._capture_pending = True
         await self.async_refresh()
@@ -430,13 +485,32 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         than walking the directory three times.
         """
 
+        now = int(dt_util.utcnow().timestamp())
+
         def _work() -> dict[str, Any]:
             slots = frame_store.scan_slots(self.frames_dir)
-            if slots:
-                cutoff = slots[-1] - self.retention_days * 86400
+            if slots and self.retention_days > 0:
+                # Counted back from the newest frame, so a camera that went
+                # quiet keeps its last days of footage, but never from later
+                # than now: one frame named in the future (a clock that ran
+                # ahead, a stray file) would otherwise expire the whole
+                # archive in one tick.
+                cutoff = min(slots[-1], now) - self.retention_days * 86400
                 removed = frame_store.prune(self.frames_dir, slots, cutoff)
                 if removed:
                     slots = slots[len(removed) :]
+                    frame_store.compact_luma(self.frames_dir, set(slots))
+
+            # The size cap, next to the retention: whichever is reached
+            # first decides, and the oldest frames go first either way.
+            if slots and self.max_size_gb > 0:
+                sized = frame_store.frame_sizes(self.frames_dir, slots)
+                frames_bytes = sum(size for _, size in sized)
+                extra = max(0, frame_store.disk_usage(self.frames_dir) - frames_bytes)
+                doomed = prune_to_size(sized, extra, gb_to_bytes(self.max_size_gb))
+                if doomed:
+                    gone = frame_store.prune(self.frames_dir, slots, doomed[-1] + 1)
+                    slots = slots[len(gone) :]
                     frame_store.compact_luma(self.frames_dir, set(slots))
 
             # Frames left behind by a change of capture interval. Only a
@@ -468,6 +542,7 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "index": frame_store.build_index(slots, self.step),
                 "frame_count": len(slots),
                 "bytes_used": frame_store.disk_usage(self.frames_dir),
+                "disk_free_percent": _free_percent(self.frames_dir),
                 "newest_slot": slots[-1] if slots else None,
                 "oldest_slot": slots[0] if slots else None,
                 "off_grid_hidden": len(off_grid),

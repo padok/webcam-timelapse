@@ -12,7 +12,6 @@ import {
   hasFrames,
   MAX_TICK_FPS,
   MIN_FRAME_MS,
-  nextPlaybackPosition,
   nextPresent,
   playbackCadence,
   prefetchDepth,
@@ -184,81 +183,6 @@ describe("playbackCadence", () => {
       expect(Number.isInteger(stride)).toBe(true);
       expect(stride).toBeGreaterThanOrEqual(1);
       expect(Number.isFinite(playbackCadence(speed).frameDelay)).toBe(true);
-    }
-  });
-});
-
-describe("nextPlaybackPosition", () => {
-  /** All frames present, no outages. */
-  const full = (count: number): Uint8Array => new Uint8Array(count).fill(1);
-
-  it("advances by the stride it is given", () => {
-    expect(nextPlaybackPosition(full(100), 10, 1)).toBe(11);
-    expect(nextPlaybackPosition(full(100), 10, 2)).toBe(12);
-    expect(nextPlaybackPosition(full(100), 10, 4)).toBe(14);
-  });
-
-  it("steps over an outage the stride lands inside", () => {
-    const present = full(100);
-    for (let i = 12; i < 20; i++) present[i] = 0;
-    // Stride 4 from 10 aims at 14, which is a hole; playback must not
-    // stall on blanks, it jumps to the far side of the gap.
-    expect(nextPlaybackPosition(present, 10, 4)).toBe(20);
-  });
-
-  it("lands on the newest frame when a wide stride overshoots it", () => {
-    // The regression a stride introduces: 64x jumps four at a time, so
-    // from position 97 of 100 it clears the end entirely. Stopping there
-    // would leave the last frames unwatchable at speed and never reach
-    // the live edge.
-    expect(nextPlaybackPosition(full(100), 97, 4)).toBe(99);
-    expect(nextPlaybackPosition(full(100), 98, 2)).toBe(99);
-  });
-
-  it("stops once the newest frame is reached", () => {
-    expect(nextPlaybackPosition(full(100), 99, 1)).toBeNull();
-    expect(nextPlaybackPosition(full(100), 99, 4)).toBeNull();
-    expect(nextPlaybackPosition(new Uint8Array(0), 0, 4)).toBeNull();
-  });
-
-  it("ignores trailing blanks rather than treating them as the end", () => {
-    const present = full(100);
-    for (let i = 90; i < 100; i++) present[i] = 0;
-    // 89 is the newest frame that exists; the overshoot fallback must
-    // find it, and must then terminate on it.
-    expect(nextPlaybackPosition(present, 87, 4)).toBe(89);
-    expect(nextPlaybackPosition(present, 89, 4)).toBeNull();
-  });
-
-  it("never hands the playback loop a position that is not progress", () => {
-    // The loop treats any non-null result as an advance, so a value at or
-    // behind the playhead would spin it forever on one frame.
-    const present = full(50);
-    for (const hole of [7, 8, 9, 30, 31]) present[hole] = 0;
-    const regressions: Array<[stride: number, position: number, next: number]> = [];
-    for (const stride of [1, 2, 4, 8]) {
-      for (let position = 0; position < 50; position++) {
-        const next = nextPlaybackPosition(present, position, stride);
-        if (next !== null && next <= position) regressions.push([stride, position, next]);
-      }
-    }
-    expect(regressions).toEqual([]);
-  });
-
-  it("terminates from every starting position at every stride", () => {
-    const present = full(40);
-    for (const hole of [5, 6, 20, 21, 22, 39]) present[hole] = 0;
-    for (const stride of [1, 2, 3, 4, 8, 64]) {
-      let position = 0;
-      let steps = 0;
-      for (;;) {
-        const next = nextPlaybackPosition(present, position, stride);
-        if (next === null) break;
-        position = next;
-        expect(++steps).toBeLessThanOrEqual(present.length);
-      }
-      // Wherever it stopped, it stopped on the newest surviving frame.
-      expect(position).toBe(38);
     }
   });
 });

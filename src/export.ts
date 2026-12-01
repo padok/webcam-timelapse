@@ -18,10 +18,10 @@ import { type FrameIndex, slotAt } from "./frames";
 import { overlayEntities } from "./overlay-groups";
 import type { OverlayEntityConfig, WebcamTimelapseCardConfig } from "./types";
 
-export type ExportState = "idle" | "running" | "done" | "failed" | "cancelled";
+type ExportState = "idle" | "running" | "done" | "failed" | "cancelled";
 
 /** What the integration reports when a video has been written. */
-export interface ExportResult {
+interface ExportResult {
   path: string;
   file_name: string;
   media_content_id: string;
@@ -141,7 +141,7 @@ export const EXPORT_EVERY = [1, 2, 5, 10] as const;
 export const SOFT_CROP_PIXELS = 720;
 
 /** The window a crop keeps, in pixels: `[left, top, right, bottom]`. */
-export type CropBox = readonly [number, number, number, number];
+type CropBox = readonly [number, number, number, number];
 
 const even = (value: number): number => Math.max(2, value - (value % 2));
 
@@ -420,7 +420,7 @@ export function toHex(computed: string): string {
     .join("")}`;
 }
 
-export interface ExportChoices {
+interface ExportChoices {
   fps: number;
   /** Stamp each frame with its date and time. */
   timestamp: boolean;

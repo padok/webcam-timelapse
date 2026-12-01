@@ -757,7 +757,7 @@ describe("timeline markup order", () => {
     // sibling it would anchor to the card instead and sit over the
     // timeline.
     const stage = cardSource.indexOf('class="stage"');
-    const controls = cardSource.indexOf("${this.renderControls()}");
+    const controls = cardSource.indexOf("this.renderControls()");
 
     expect(stage).toBeGreaterThan(-1);
     expect(controls).toBeGreaterThan(stage);
@@ -771,13 +771,17 @@ describe("transport control order", () => {
     // The strongest convention in media UI: every player from VLC to a car
     // head unit centres play/pause between the two step buttons, so the
     // middle button is muscle memory. Breaking it makes people look.
-    const previous = at("mdi:skip-previous");
-    const play = at('class="play"');
-    const next = at("mdi:skip-next");
+    // Both layouts draw it through renderTransport, back icon first.
+    const transport = cardSource.slice(at("private renderTransport("));
+    const previous = transport.indexOf("icon=${previousIcon}");
+    const play = transport.indexOf('class="play"');
+    const next = transport.indexOf("icon=${nextIcon}");
 
     expect(previous).toBeGreaterThan(-1);
     expect(play).toBeGreaterThan(previous);
     expect(next).toBeGreaterThan(play);
+    expect(cardSource).toContain('renderTransport("mdi:skip-previous", "mdi:skip-next")');
+    expect(cardSource).toContain('renderTransport("mdi:chevron-left", "mdi:chevron-right")');
   });
 
   it("keeps speed and the jump outside the transport group", () => {

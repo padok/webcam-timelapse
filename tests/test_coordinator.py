@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import datetime as dt
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import UpdateFailed
@@ -20,6 +22,7 @@ from custom_components.webcam_timelapse.const import (
     CAPTURE_SECOND_MAX,
     CAPTURE_SECOND_MIN,
     CONF_CAPTURE_INTERVAL,
+    CONF_FRAMES_PATH,
     CONF_RETENTION_DAYS,
     DOMAIN,
 )
@@ -355,6 +358,25 @@ async def test_prune_drops_frames_past_the_retention_window(
     assert coordinator.data["oldest_slot"] == keep
 
 
+async def test_retention_zero_keeps_frames_of_any_age(
+    hass: HomeAssistant, mock_fetch: AsyncMock
+) -> None:
+    """0 days is no age limit: only the size cap or the low-disk rule prunes."""
+    entry = make_entry(**{CONF_RETENTION_DAYS: 0})
+    assert await setup_entry(hass, entry)
+    coordinator = entry.runtime_data
+
+    now_slot = frame_store.slot_for(dt_util.utcnow().timestamp(), coordinator.step)
+    ancient = now_slot - 800 * 86400
+    for slot in (ancient, now_slot):
+        frame_store.write_frame(coordinator.frames_dir, slot, b"x")
+
+    await coordinator.async_refresh()
+
+    assert frame_store.scan_slots(coordinator.frames_dir)[0] == ancient
+    assert coordinator.data["oldest_slot"] == ancient
+
+
 async def test_index_reports_gaps_after_an_outage(
     hass: HomeAssistant, mock_fetch: AsyncMock
 ) -> None:
@@ -683,3 +705,77 @@ async def test_backfill_survives_an_unreadable_frame(
 
     # Recorded (as unusable) rather than left missing, so it is not retried.
     assert frame_store.read_luma(frames) == {1_785_585_600: 0}
+
+
+async def test_a_storage_folder_inside_www_raises_a_repair(
+    hass: HomeAssistant, mock_fetch: AsyncMock, tmp_path: Path
+) -> None:
+    """An entry saved before the forms refused www is flagged at setup."""
+    # PHACC's config dir is shared by every test; setup writes frames here.
+    hass.config.config_dir = str(tmp_path)
+    public = hass.config.path("www", "webcam")
+    entry = make_entry(**{CONF_FRAMES_PATH: public})
+    assert await setup_entry(hass, entry)
+
+    issue = ir.async_get(hass).async_get_issue(
+        DOMAIN, f"frames_public_{entry.entry_id}"
+    )
+    assert issue is not None
+    assert issue.translation_placeholders["path"] == public
+
+
+async def test_the_default_storage_folder_raises_no_repair(
+    hass: HomeAssistant, mock_fetch: AsyncMock
+) -> None:
+    entry = make_entry()
+    assert await setup_entry(hass, entry)
+
+    assert (
+        ir.async_get(hass).async_get_issue(DOMAIN, f"frames_public_{entry.entry_id}")
+        is None
+    )
+
+
+async def test_a_frame_named_in_the_future_does_not_expire_the_archive(
+    hass: HomeAssistant, mock_fetch: AsyncMock
+) -> None:
+    """A clock that ran ahead must not push the retention window past now."""
+    entry = make_entry(**{CONF_RETENTION_DAYS: 14})
+    assert await setup_entry(hass, entry)
+    coordinator = entry.runtime_data
+
+    now_slot = frame_store.slot_for(dt_util.utcnow().timestamp(), coordinator.step)
+    expired = now_slot - 20 * 86400
+    recent = now_slot - 2 * 86400
+    future = now_slot + 365 * 86400
+    for slot in (expired, recent, future):
+        frame_store.write_frame(coordinator.frames_dir, slot, b"x")
+
+    await coordinator.async_refresh()
+
+    remaining = frame_store.scan_slots(coordinator.frames_dir)
+    assert recent in remaining
+    assert future in remaining
+    assert expired not in remaining
+
+
+async def test_a_second_camera_in_the_same_folder_does_not_start(
+    hass: HomeAssistant, mock_fetch: AsyncMock, tmp_path: Path
+) -> None:
+    """Saved before the forms refused it: the older camera keeps the folder."""
+    shared = str(tmp_path / "frames")
+    older = make_entry(
+        entry_id="01TESTENTRYID0000000000001",
+        unique_id="one",
+        **{CONF_FRAMES_PATH: shared},
+    )
+    newer = make_entry(
+        entry_id="01TESTENTRYID0000000000002",
+        unique_id="two",
+        **{CONF_FRAMES_PATH: shared},
+    )
+    assert await setup_entry(hass, older)
+    assert not await setup_entry(hass, newer)
+
+    assert older.state is ConfigEntryState.LOADED
+    assert newer.state is ConfigEntryState.SETUP_ERROR

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -47,6 +48,9 @@ from .const import (
     ALLOWED_CAPTURE_INTERVALS,
     ALLOWED_MAX_WIDTHS,
     CAPTURE_LIGHT_DOMAINS,
+    CONF_ACTIVE_END,
+    CONF_ACTIVE_HOURS,
+    CONF_ACTIVE_START,
     CONF_CAPTURE_INTERVAL,
     CONF_CAPTURE_LIGHTS,
     CONF_FRAMES_PATH,
@@ -55,34 +59,48 @@ from .const import (
     CONF_LIGHTS_WINDOW_END,
     CONF_LIGHTS_WINDOW_START,
     CONF_LIVE_REFRESH,
+    CONF_LOW_DISK_ACTION,
+    CONF_MAX_SIZE_GB,
     CONF_MAX_WIDTH,
+    CONF_MIN_FREE_PERCENT,
     CONF_QUALITY,
     CONF_RETENTION_DAYS,
+    CONF_TOTAL_CAP_GB,
     CONNECTION_KEYS,
+    DEFAULT_ACTIVE_END,
+    DEFAULT_ACTIVE_START,
     DEFAULT_CAPTURE_INTERVAL,
     DEFAULT_LIGHT_SETTLE,
     DEFAULT_LIGHTS_WINDOW_END,
     DEFAULT_LIGHTS_WINDOW_START,
     DEFAULT_LIVE_REFRESH,
+    DEFAULT_MAX_SIZE_GB,
     DEFAULT_MAX_WIDTH,
     DEFAULT_NAME,
     DEFAULT_QUALITY,
     DEFAULT_RETENTION_DAYS,
     DOMAIN,
     FETCH_TIMEOUT_SECONDS,
+    GUARD_KEYS,
     LIGHTS_MODE_WINDOW,
     LIGHTS_MODES,
+    LOW_DISK_ACTIONS,
     MAX_LIGHT_SETTLE,
     MAX_LIVE_REFRESH,
     MAX_QUALITY,
     MAX_RETENTION_DAYS,
+    MAX_SIZE_GB,
     MIN_LIGHT_SETTLE,
     MIN_LIVE_REFRESH,
     MIN_QUALITY,
     MIN_RETENTION_DAYS,
     USER_AGENT,
 )
+from .coordinator import entry_frames_dir
+from .disk_guard import get_guard
+from .frame_store import in_public_www, same_folder
 from .lights import lights_mode, lights_window
+from .schedule import active_window
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -90,7 +108,9 @@ _LOGGER = logging.getLogger(__name__)
 # `show_advanced_options` — that toggle is deprecated as of HA 2026.6.
 _ADVANCED = "advanced"
 _LIGHTING = "lighting"
-_SECTIONS = (_ADVANCED, _LIGHTING)
+_SCHEDULE = "schedule"
+_DISK = "disk_space"
+_SECTIONS = (_ADVANCED, _SCHEDULE, _LIGHTING, _DISK)
 
 _ADVANCED_KEYS = (
     CONF_MAX_WIDTH,
@@ -192,12 +212,18 @@ def submitted(user_input: dict[str, Any]) -> dict[str, Any]:
 
 
 def _build_schema(
-    defaults: dict[str, Any], *, include_connection: bool = True
+    defaults: dict[str, Any],
+    *,
+    include_connection: bool = True,
+    guard: dict[str, Any] | None = None,
 ) -> vol.Schema:
     """Build the shared config / reconfigure / options schema.
 
     `include_connection=False` is the options form: it leaves out the URL,
     SSL switch and credentials, which belong to reconfigure and reauth.
+    `guard` is the disk-space rule's current settings; when given (the
+    options form only), the shared *Disk space* section is added with them
+    as defaults.
     """
     fields: dict[Any, Any] = {
         vol.Required(CONF_NAME, default=defaults.get(CONF_NAME, DEFAULT_NAME)): (
@@ -238,6 +264,21 @@ def _build_schema(
             max=MAX_RETENTION_DAYS,
             step=1,
             unit_of_measurement="d",
+            mode=NumberSelectorMode.BOX,
+        )
+    )
+
+    fields[
+        vol.Required(
+            CONF_MAX_SIZE_GB,
+            default=float(defaults.get(CONF_MAX_SIZE_GB, DEFAULT_MAX_SIZE_GB) or 0),
+        )
+    ] = NumberSelector(
+        NumberSelectorConfig(
+            min=0,
+            max=MAX_SIZE_GB,
+            step=0.1,
+            unit_of_measurement="GB",
             mode=NumberSelectorMode.BOX,
         )
     )
@@ -296,6 +337,26 @@ def _build_schema(
             }
         )
     fields[vol.Required(_ADVANCED)] = section(advanced_schema, {"collapsed": True})
+
+    # Before the lights: when a camera captures at all comes before what
+    # it switches on while it does.
+    active = bool(defaults.get(CONF_ACTIVE_HOURS, False))
+    schedule_schema = vol.Schema(
+        {
+            vol.Required(CONF_ACTIVE_HOURS, default=active): BooleanSelector(),
+            vol.Required(
+                CONF_ACTIVE_START,
+                default=defaults.get(CONF_ACTIVE_START, DEFAULT_ACTIVE_START),
+            ): TimeSelector(),
+            vol.Required(
+                CONF_ACTIVE_END,
+                default=defaults.get(CONF_ACTIVE_END, DEFAULT_ACTIVE_END),
+            ): TimeSelector(),
+        }
+    )
+    fields[vol.Required(_SCHEDULE)] = section(
+        schedule_schema, {"collapsed": not active}
+    )
 
     lights: list[str] = list(defaults.get(CONF_CAPTURE_LIGHTS) or [])
     lighting_schema = vol.Schema(
@@ -357,6 +418,50 @@ def _build_schema(
         lighting_schema, {"collapsed": not lights}
     )
 
+    if guard is not None:
+        # Not this camera's: one rule for every camera, stored once. Shown
+        # in every camera's options so it is found where people look.
+        # A default, so a submission without the section (an older
+        # frontend, a script) leaves the rule as it is.
+        fields[vol.Required(_DISK, default={})] = section(
+            vol.Schema(
+                {
+                    vol.Required(
+                        CONF_MIN_FREE_PERCENT, default=guard[CONF_MIN_FREE_PERCENT]
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=0,
+                            max=90,
+                            step=1,
+                            unit_of_measurement="%",
+                            mode=NumberSelectorMode.BOX,
+                        )
+                    ),
+                    vol.Required(
+                        CONF_TOTAL_CAP_GB, default=guard[CONF_TOTAL_CAP_GB]
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=0,
+                            max=MAX_SIZE_GB,
+                            step=1,
+                            unit_of_measurement="GB",
+                            mode=NumberSelectorMode.BOX,
+                        )
+                    ),
+                    vol.Required(
+                        CONF_LOW_DISK_ACTION, default=guard[CONF_LOW_DISK_ACTION]
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=list(LOW_DISK_ACTIONS),
+                            mode=SelectSelectorMode.LIST,
+                            translation_key=CONF_LOW_DISK_ACTION,
+                        )
+                    ),
+                }
+            ),
+            {"collapsed": True},
+        )
+
     return vol.Schema(fields)
 
 
@@ -367,6 +472,7 @@ def _build_entry_data(flat: dict[str, Any]) -> dict[str, Any]:
         CONF_URL: flat[CONF_URL].strip(),
         CONF_CAPTURE_INTERVAL: int(flat[CONF_CAPTURE_INTERVAL]),
         CONF_RETENTION_DAYS: int(flat[CONF_RETENTION_DAYS]),
+        CONF_MAX_SIZE_GB: float(flat.get(CONF_MAX_SIZE_GB) or 0),
         CONF_MAX_WIDTH: int(flat.get(CONF_MAX_WIDTH, DEFAULT_MAX_WIDTH)),
         CONF_QUALITY: int(flat.get(CONF_QUALITY, DEFAULT_QUALITY)),
         CONF_LIVE_REFRESH: int(flat.get(CONF_LIVE_REFRESH, DEFAULT_LIVE_REFRESH)),
@@ -380,6 +486,9 @@ def _build_entry_data(flat: dict[str, Any]) -> dict[str, Any]:
         CONF_LIGHTS_WINDOW_END: str(
             flat.get(CONF_LIGHTS_WINDOW_END) or DEFAULT_LIGHTS_WINDOW_END
         ),
+        CONF_ACTIVE_HOURS: bool(flat.get(CONF_ACTIVE_HOURS, False)),
+        CONF_ACTIVE_START: str(flat.get(CONF_ACTIVE_START) or DEFAULT_ACTIVE_START),
+        CONF_ACTIVE_END: str(flat.get(CONF_ACTIVE_END) or DEFAULT_ACTIVE_END),
     }
     # Optional strings are omitted entirely when blank rather than stored
     # as "", so `config.get(...)` truthiness checks downstream stay simple.
@@ -390,9 +499,13 @@ def _build_entry_data(flat: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _validate(
-    hass: HomeAssistant, flat: dict[str, Any]
+    hass: HomeAssistant, flat: dict[str, Any], entry_id: str | None = None
 ) -> tuple[dict[str, Any], dict[str, str]]:
-    """Validate the flattened input; returns (entry_data, errors)."""
+    """Validate the flattened input; returns (entry_data, errors).
+
+    `entry_id` is the entry being changed (reconfigure, options), so its
+    own storage folder doesn't count as taken.
+    """
     errors: dict[str, str] = {}
 
     url = str(flat.get(CONF_URL, "")).strip()
@@ -420,6 +533,29 @@ async def _validate(
         if start == end:
             errors["base"] = "invalid_light_window"
             return {}, errors
+
+    # A window that starts and ends at the same time is either nothing or
+    # everything; refuse it rather than guess.
+    if (window := active_window(flat)) is not None and window[0] == window[1]:
+        errors["base"] = "invalid_active_window"
+        return {}, errors
+
+    if folder := str(flat.get(CONF_FRAMES_PATH) or "").strip():
+        www = Path(hass.config.path("www"))
+        if await hass.async_add_executor_job(in_public_www, Path(folder), www):
+            errors["base"] = "frames_path_public"
+            return {}, errors
+        # Two cameras in one folder overwrite each other's frames (the same
+        # slot names) and prune each other's archive.
+        for other in hass.config_entries.async_entries(DOMAIN):
+            if other.entry_id == entry_id:
+                continue
+            theirs = entry_frames_dir(
+                hass, other.entry_id, {**other.data, **other.options}
+            )
+            if await hass.async_add_executor_job(same_folder, Path(folder), theirs):
+                errors["base"] = "frames_path_shared"
+                return {}, errors
 
     probe_error = await async_probe_url(
         hass,
@@ -500,7 +636,7 @@ class WebcamTimelapseConfigFlow(ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             defaults = submitted(user_input)
-            data, errors = await _validate(self.hass, defaults)
+            data, errors = await _validate(self.hass, defaults, entry.entry_id)
             if not errors:
                 await self.async_set_unique_id(compute_unique_id(data[CONF_URL]))
                 self._abort_if_unique_id_mismatch()
@@ -594,11 +730,21 @@ class WebcamTimelapseOptionsFlow(OptionsFlow):
         errors: dict[str, str] = {}
         defaults = _defaults_from(entry)
 
+        guard = get_guard(self.hass)
+
         if user_input is not None:
+            flat = submitted(user_input)
+            # The disk-space rule is the integration's, not this camera's:
+            # it goes to the guard's own store and never into the options.
+            disk = {key: flat.pop(key) for key in GUARD_KEYS if key in flat}
             # The probe needs the connection; it comes from entry.data only.
-            merged = {**defaults, **submitted(user_input), **_connection_from(entry)}
-            data, errors = await _validate(self.hass, merged)
+            merged = {**defaults, **flat, **_connection_from(entry)}
+            data, errors = await _validate(self.hass, merged, entry.entry_id)
             if not errors:
+                if guard is not None and any(
+                    guard.settings.get(key) != value for key, value in disk.items()
+                ):
+                    await guard.async_update_settings(disk)
                 options = {
                     key: value
                     for key, value in data.items()
@@ -608,6 +754,10 @@ class WebcamTimelapseOptionsFlow(OptionsFlow):
 
         return self.async_show_form(
             step_id="init",
-            data_schema=_build_schema(defaults, include_connection=False),
+            data_schema=_build_schema(
+                defaults,
+                include_connection=False,
+                guard=guard.settings if guard is not None else None,
+            ),
             errors=errors,
         )

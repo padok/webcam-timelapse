@@ -10,10 +10,10 @@ Keep a webcam's history and scroll back through it. Home Assistant fetches one i
 
 ## Features
 
-- Captures any still-image URL every 1 to 60 minutes and keeps the frames for up to a year.
-- Plays the archive back on a card at up to 64×, with a scrubber, day markers and frame-by-frame stepping.
+- Captures any still-image URL every 1 to 60 minutes and keeps the frames for up to a year, or up to a size you set.
+- Plays the archive back on a card at up to 64×, a day at a time with a date picker, on repeat or full screen.
 - Shows sensor readings and sparklines over the picture, each with the value in effect at that frame.
-- Switches lights on for each capture, so a scene that is dark at night still gets recorded.
+- Switches lights on for each capture, or captures only between two clock times, for a scene that is dark at night.
 - Evens out cloud flicker during playback without touching the stored frames.
 - Exports any stretch as an MP4, with readings and timestamp drawn on, in landscape, portrait or square.
 - Works as a regular camera entity too, so `camera.snapshot`, picture cards and the mobile app work.
@@ -53,7 +53,7 @@ On Home Assistant older than 2026.11, use HACS instead: search for **Webcam Time
 2. Search for **Webcam Timelapse**.
 3. Enter a name and the image URL. Home Assistant checks the URL before saving, so a wrong one shows up right away.
 4. Choose how often to capture and how long to keep frames.
-5. Optional: open **Advanced** to change image size, quality or credentials, or **Lights for capture** to light the scene.
+5. Optional: open **Advanced** to change image size, quality or credentials, **Active hours** to capture only part of the day, or **Lights for capture** to light the scene.
 
 Add as many cameras as you like. Each one is its own entry with its own archive.
 
@@ -64,13 +64,16 @@ Add as many cameras as you like. Each one is its own entry with its own archive.
 | Name | Webcam | Names the device and its entities |
 | Image URL | — | The picture to fetch. `http` and `https` only |
 | Capture every | 10 min | 1, 2, 3, 5, 10, 15, 20, 30 or 60 minutes |
-| Keep frames for | 14 days | Older frames are deleted automatically. 1 to 365 days |
+| Keep frames for | 14 days | Older frames are deleted automatically. 0 to 365 days; `0` keeps them until *Maximum archive size* or the disk space rule removes the oldest |
+| Maximum archive size | 0 (no limit) | Once the archive is larger, its oldest frames are deleted, even before they are as old as *Keep frames for* |
 | Resize to | 1024 px | Frames are scaled down to this width. Narrower images are left alone |
 | Image quality | 78 | Higher keeps more detail and uses more disk. 40 to 95 |
 | Live view refresh | 30 s | How often the camera entity fetches a fresh picture. `0` shows only the last captured frame |
-| Storage folder | *(automatic)* | Leave empty unless you want frames somewhere else |
+| Storage folder | *(automatic)* | Leave empty unless you want frames somewhere else. Then give each camera an empty folder of its own, not inside `www` (served without login): the setup refuses both a shared folder and one in `www` |
 | Verify SSL certificate | on | Turn off only for a camera with a self-signed certificate |
 | Username / Password | — | For a camera behind HTTP basic authentication |
+| Only capture during active hours | off | Capture only between the two times below |
+| From / To | 06:00 / 22:00 | The active hours. They may cross midnight |
 | Lights to switch on | — | Lights and switches to turn on for each capture |
 | Wait before capturing | 3 s | How long the lights are on before the frame is fetched. 0 to 30 s |
 | When to use them | At every capture | Every capture, only at night (sunset to sunrise), or only within a time window |
@@ -84,6 +87,14 @@ Select **Configure** on the camera's entry to change any field from the *Setup* 
 
 **A longer capture interval hides older frames.** Frames taken every minute have no place on a five-minute timeline. They stay on disk and expire normally, and switching back shows them again.
 
+### Active hours
+
+A camera that shows nothing at night, such as a ski slope or a shop front, fills half its archive with black frames. Turn on **Only capture during active hours** and set the two times: outside them no frame is saved, so the night costs no disk and playback doesn't drag through it.
+
+- **The times are your home's clock time**, so they follow daylight saving time. A window across midnight, such as 22:00 to 06:00, works.
+- **It isn't a pause.** The camera stays online and its live view keeps updating; only the scheduled captures outside the window are skipped. `capture_now` still captures at any time.
+- **The skipped hours show as gaps** on the card's timeline, like any other stretch without frames.
+
 ### Lights for capture
 
 A camera pointed at something that is dark half the day records half a timelapse. Pick one or more lights, or switches for a lamp on a smart plug, and they're switched on just before each frame is saved and off again straight after.
@@ -95,6 +106,23 @@ A camera pointed at something that is dark half the day records half a timelapse
 - **The live view never switches a light.** Only scheduled captures and the `capture_now` action do. Lighting the room every 30 seconds for the live view would be a strobe, so at night the live view stays dark between captures.
 
 A capture is never skipped because a light failed to switch. The frame is taken anyway and the problem goes to the log.
+
+### Disk space (all cameras)
+
+The camera's **Configure** dialog has a section **Disk space (all cameras)**. It holds one rule for every camera, stored once for the integration, so it shows the same values whichever camera you open it from.
+
+| Field | Default | What it does |
+|---|---|---|
+| Keep free on the disk | 0 % (off) | The share of the disk holding the frames that must stay free. `0` turns it off |
+| All archives together at most | 0 (no limit) | A cap on every camera's archive together, in GB |
+| When a limit is reached | Delete the oldest day | Or *Stop capturing* |
+
+- **Checked every 15 minutes** and right after you change the rule.
+- **Deleting takes whole days, oldest first, from every camera at once**, until the limits hold again. Today's frames are never deleted. A Repairs notice says which days went; acknowledge it to close it.
+- **Stopping keeps every frame** and saves no new ones until there is room again. A Repairs issue stays up while captures are held, and captures resume on their own.
+- **Cameras on different disks are judged per disk.** A camera stored on a USB drive doesn't lose frames because the system disk is full.
+- **Each camera has a *Disk free* sensor** (diagnostic) with the free share of its disk. Its attributes carry the rule and `capture_stopped`.
+- **Only this integration's frames are ever deleted.** If the disk stays too full once every day before today is gone, something else fills it.
 
 ### Disk use
 
@@ -121,6 +149,7 @@ Each camera creates one device with these entities:
 | `sensor.<name>_last_capture` | When the newest stored frame was taken |
 | `sensor.<name>_stored_frames` | How many frames are archived |
 | `sensor.<name>_storage_used` | Disk used by the archive |
+| `sensor.<name>_disk_free` | Free share of the disk the archive is on (diagnostic). Its attributes carry the disk space rule and `capture_stopped` |
 | `binary_sensor.<name>_camera_online` | Off when several captures in a row came back identical |
 
 **Camera online isn't a reachability check.** A camera whose software has frozen keeps serving its last picture with a healthy response. This sensor turns off when the picture stops changing, which is something you can act on, and it puts the outage in Home Assistant's history, so a jump in the timelapse has a visible explanation.
@@ -165,8 +194,13 @@ Every option is also in the visual editor.
 | Option | Default | What it does |
 |---|---|---|
 | `camera_entity` | — | Required. A Webcam Timelapse camera, `camera.<name>_live_view` |
-| `title` | — | Card heading |
+| `title` | — | Name shown in one line above the picture |
+| `title_size` | `small` | `small`, `medium` or `large` |
+| `show_name` | `true` | Show the camera's name above the picture when no `title` is set |
 | `autoplay` | `false` | Start playing when the card loads |
+| `day_timeline` | `true` | Scrub one day at a time, with a date picker and day arrows. `false` gives one scrubber across the whole archive |
+| `loop` | `true` | At the end of the day (or the archive) start again from its first frame. The repeat button next to the speed changes it, and this browser remembers your choice per camera |
+| `tap_fullscreen` | `true` | A tap on the picture shows it full screen. `false` opens the camera's dialog instead |
 | `speed` | `32` | Playback speed: 1, 2, 4, 8, 16, 32 or 64 |
 | `show_dayticks` | `true` | Show day markers on the scrubber |
 | `show_graph` | `true` | Show sparklines for rows with `graph: true` |
@@ -179,7 +213,9 @@ Every option is also in the visual editor.
 | `entities_left` | — | Readings for a second, bottom-left block |
 | `overlay_title_left` | — | Heading above `entities_left` |
 
-**Controls sit over the picture:** play, step one frame, cycle the speed, jump back to now. Drag the bar below to scrub. Arrow keys, Home, End and Page Up/Down work too. The scrubber is a real slider, so your keyboard and screen reader treat it as one.
+**Controls sit under the picture.** The first row picks the day: ‹ and › page to the previous or next day at the same clock time, the date opens a calendar, and next to it are the speed, **Live** (back to the newest frame, filled while you are on it) and the export button. The second row plays, steps one frame and scrubs through that day, with the clock time on the right. Play runs the day in a loop. Tap the picture to see the frame full screen; tap again or press Escape to close it.
+
+**With `day_timeline: false`** the controls sit over the picture instead — play, step one frame, cycle the speed, jump back to now — and the bar below scrubs the whole archive. Arrow keys, Home, End and Page Up/Down work too. The scrubber is a real slider, so your keyboard and screen reader treat it as one.
 
 **Above 16× the card skips frames.** A browser decodes about thirty images a second, so faster speeds cover more ground per frame instead of painting every one. The motion stays smooth and the steps get bigger.
 

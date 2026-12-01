@@ -17,7 +17,7 @@ export interface HistoryPoint {
   value: number;
 }
 
-export interface ResolvedReading {
+interface ResolvedReading {
   value: number;
   /** When the reading was actually taken. */
   at: number;
@@ -62,7 +62,7 @@ function parseAttributeTime(entry: RawHistoryEntry, attribute: string): number |
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
-export interface OverlayHistoryOptions {
+interface OverlayHistoryOptions {
   days: number;
   /**
    * Entities whose real measurement time lives in a state attribute
@@ -221,7 +221,7 @@ function snapDown(raw: number): number {
 }
 
 /** Series-wide properties the chart needs but the playhead does not change. */
-export interface SeriesStats {
+interface SeriesStats {
   /**
    * The smallest change this series actually resolves, or 0 when it
    * cannot be told. Not the sensor's nominal precision — the *effective*

@@ -8,12 +8,14 @@
           "name": "Name",
           "url": "Bild-URL",
           "capture_interval": "Aufnahme alle",
-          "retention_days": "Bilder aufbewahren für"
+          "retention_days": "Bilder aufbewahren für",
+          "max_size_gb": "Maximale Archivgröße"
         },
         "data_description": {
           "url": "Der direkte Link zum Bild selbst, nicht zur Seite, auf der es eingebettet ist. Endet meist auf .jpg oder .png.",
           "capture_interval": "Wie oft ein Bild gespeichert wird. Kürzere Abstände brauchen mehr Speicher und belasten den Server der Kamera stärker.",
-          "retention_days": "Ältere Bilder werden automatisch gelöscht. Bei 10 Minuten und 1024 px sind das rund 10 MB pro Tag."
+          "retention_days": "Ältere Bilder werden automatisch gelöscht. 0 behält sie, bis die maximale Archivgröße oder die Speicherplatz-Regel die ältesten entfernt. Bei 10 Minuten und 1024 px sind das rund 10 MB pro Tag.",
+          "max_size_gb": "Die ältesten Bilder werden gelöscht, sobald das Archiv größer ist, auch bevor sie so alt sind wie bei Bilder behalten. 0 bedeutet keine Grenze."
         },
         "sections": {
           "advanced": {
@@ -31,8 +33,21 @@
               "max_width": "Bilder werden auf diese Breite verkleinert. Schmalere Bilder bleiben unverändert.",
               "quality": "Höhere Werte behalten mehr Details und brauchen mehr Speicher.",
               "live_refresh": "Wie oft die Kamera-Entität ein frisches Bild holt. 0 zeigt immer nur das zuletzt aufgenommene Bild.",
-              "frames_path": "Leer lassen, um die Bilder im Konfigurationsordner von Home Assistant zu speichern, wo Backups sie überspringen.",
+              "frames_path": "Leer lassen, um die Bilder im Konfigurationsordner von Home Assistant zu speichern, wo Backups sie überspringen. Sonst gib jeder Kamera einen eigenen, leeren Ordner, und nicht in www: Diesen Ordner liefert Home Assistant ohne Anmeldung aus.",
               "username": "Nur nötig, wenn die Kamera per HTTP-Basisauthentifizierung geschützt ist."
+            }
+          },
+          "schedule": {
+            "name": "Aktive Zeiten",
+            "data": {
+              "active_hours": "Nur zu aktiven Zeiten aufnehmen",
+              "active_start": "Von",
+              "active_end": "Bis"
+            },
+            "data_description": {
+              "active_hours": "Aus lassen, um rund um die Uhr aufzunehmen. Einschalten für eine Kamera, die nachts nichts zeigt: keine dunklen Bilder, weniger Speicher.",
+              "active_start": "Ein Zeitraum über Mitternacht, etwa 22:00 bis 06:00, funktioniert.",
+              "active_end": "Ab dieser Uhrzeit werden bis zum nächsten Beginn keine Bilder gespeichert."
             }
           },
           "lighting": {
@@ -61,7 +76,8 @@
           "name": "Name",
           "url": "Bild-URL",
           "capture_interval": "Aufnahme alle",
-          "retention_days": "Bilder aufbewahren für"
+          "retention_days": "Bilder aufbewahren für",
+          "max_size_gb": "Maximale Archivgröße"
         },
         "sections": {
           "advanced": {
@@ -74,6 +90,19 @@
               "verify_ssl": "SSL-Zertifikat prüfen",
               "username": "Benutzer:in",
               "password": "Passwort"
+            }
+          },
+          "schedule": {
+            "name": "Aktive Zeiten",
+            "data": {
+              "active_hours": "Nur zu aktiven Zeiten aufnehmen",
+              "active_start": "Von",
+              "active_end": "Bis"
+            },
+            "data_description": {
+              "active_hours": "Aus lassen, um rund um die Uhr aufzunehmen. Einschalten für eine Kamera, die nachts nichts zeigt: keine dunklen Bilder, weniger Speicher.",
+              "active_start": "Ein Zeitraum über Mitternacht, etwa 22:00 bis 06:00, funktioniert.",
+              "active_end": "Ab dieser Uhrzeit werden bis zum nächsten Beginn keine Bilder gespeichert."
             }
           },
           "lighting": {
@@ -93,6 +122,9 @@
               "lights_window_end": "Ab dieser Uhrzeit werden die Lichter nicht mehr verwendet."
             }
           }
+        },
+        "data_description": {
+          "max_size_gb": "Die ältesten Bilder werden gelöscht, sobald das Archiv größer ist, auch bevor sie so alt sind wie bei Bilder behalten. 0 bedeutet keine Grenze."
         }
       },
       "reauth_confirm": {
@@ -113,7 +145,10 @@
       "not_an_image": "Diese URL hat eine Seite geliefert, kein Bild. Verwende den direkten Link zur Bilddatei.",
       "timeout": "Die Kamera hat nicht rechtzeitig geantwortet.",
       "invalid_light": "Als Licht für die Aufnahme können nur Lichter und Schalter verwendet werden.",
-      "invalid_light_window": "Das Zeitfenster muss zu unterschiedlichen Uhrzeiten beginnen und enden."
+      "invalid_light_window": "Das Zeitfenster muss zu unterschiedlichen Uhrzeiten beginnen und enden.",
+      "invalid_active_window": "Die aktiven Zeiten beginnen und enden zur selben Uhrzeit.",
+      "frames_path_public": "Dieser Ordner liegt in www, das Home Assistant ohne Anmeldung unter /local/ ausliefert. Wähle einen Ordner außerhalb von www.",
+      "frames_path_shared": "Eine andere Kamera speichert ihre Bilder schon in diesem Ordner. Gib jeder Kamera einen eigenen Ordner."
     },
     "abort": {
       "already_configured": "Diese Bild-URL ist bereits eingerichtet.",
@@ -129,10 +164,12 @@
         "data": {
           "name": "Name",
           "capture_interval": "Aufnahme alle",
-          "retention_days": "Bilder aufbewahren für"
+          "retention_days": "Bilder aufbewahren für",
+          "max_size_gb": "Maximale Archivgröße"
         },
         "data_description": {
-          "retention_days": "Ein niedrigerer Wert löscht ältere Bilder bei der nächsten Aufnahme. Sie lassen sich nicht wiederherstellen."
+          "retention_days": "Ein niedrigerer Wert löscht ältere Bilder bei der nächsten Aufnahme. Sie lassen sich nicht wiederherstellen. 0 bedeutet keine Altersgrenze.",
+          "max_size_gb": "Die ältesten Bilder werden gelöscht, sobald das Archiv größer ist, auch bevor sie so alt sind wie bei Bilder behalten. 0 bedeutet keine Grenze."
         },
         "sections": {
           "advanced": {
@@ -142,6 +179,19 @@
               "quality": "Bildqualität",
               "live_refresh": "Aktualisierung der Live-Ansicht",
               "frames_path": "Speicherordner"
+            }
+          },
+          "schedule": {
+            "name": "Aktive Zeiten",
+            "data": {
+              "active_hours": "Nur zu aktiven Zeiten aufnehmen",
+              "active_start": "Von",
+              "active_end": "Bis"
+            },
+            "data_description": {
+              "active_hours": "Aus lassen, um rund um die Uhr aufzunehmen. Einschalten für eine Kamera, die nachts nichts zeigt: keine dunklen Bilder, weniger Speicher.",
+              "active_start": "Ein Zeitraum über Mitternacht, etwa 22:00 bis 06:00, funktioniert.",
+              "active_end": "Ab dieser Uhrzeit werden bis zum nächsten Beginn keine Bilder gespeichert."
             }
           },
           "lighting": {
@@ -160,6 +210,20 @@
               "lights_window_start": "Nur bei „Nur in einem Zeitfenster“ verwendet. Ein Fenster über Mitternacht, etwa 20:00 bis 06:00, funktioniert.",
               "lights_window_end": "Ab dieser Uhrzeit werden die Lichter nicht mehr verwendet."
             }
+          },
+          "disk_space": {
+            "name": "Speicherplatz (alle Kameras)",
+            "description": "Eine Regel für alle Kameras, egal bei welcher Kamera sie geändert wird.",
+            "data": {
+              "min_free_percent": "Auf dem Datenträger frei halten",
+              "total_cap_gb": "Alle Archive zusammen höchstens",
+              "low_disk_action": "Wenn eine Grenze erreicht ist"
+            },
+            "data_description": {
+              "min_free_percent": "Wird alle 15 Minuten auf dem Datenträger der Bilder geprüft. 0 schaltet es aus.",
+              "total_cap_gb": "Die Größe der Archive aller Kameras zusammen. 0 bedeutet keine Grenze.",
+              "low_disk_action": "Löschen entfernt ganze Tage, älteste zuerst, bei allen Kameras; heute wird nie gelöscht. Anhalten behält alle Bilder und speichert keine neuen, bis wieder Platz ist."
+            }
           }
         }
       }
@@ -173,7 +237,10 @@
       "not_an_image": "Diese URL hat eine Seite geliefert, kein Bild. Verwende den direkten Link zur Bilddatei.",
       "timeout": "Die Kamera hat nicht rechtzeitig geantwortet.",
       "invalid_light": "Als Licht für die Aufnahme können nur Lichter und Schalter verwendet werden.",
-      "invalid_light_window": "Das Zeitfenster muss zu unterschiedlichen Uhrzeiten beginnen und enden."
+      "invalid_light_window": "Das Zeitfenster muss zu unterschiedlichen Uhrzeiten beginnen und enden.",
+      "invalid_active_window": "Die aktiven Zeiten beginnen und enden zur selben Uhrzeit.",
+      "frames_path_public": "Dieser Ordner liegt in www, das Home Assistant ohne Anmeldung unter /local/ ausliefert. Wähle einen Ordner außerhalb von www.",
+      "frames_path_shared": "Eine andere Kamera speichert ihre Bilder schon in diesem Ordner. Gib jeder Kamera einen eigenen Ordner."
     }
   },
   "selector": {
@@ -223,6 +290,12 @@
         "portrait": "Hochformat 9:16",
         "square": "Quadrat 1:1"
       }
+    },
+    "low_disk_action": {
+      "options": {
+        "delete_oldest": "Ältesten Tag löschen",
+        "stop_capture": "Aufnahme anhalten"
+      }
     }
   },
   "entity": {
@@ -240,6 +313,9 @@
       },
       "storage_used": {
         "name": "Belegter Speicher"
+      },
+      "disk_free": {
+        "name": "Freier Speicher"
       }
     },
     "binary_sensor": {
@@ -413,12 +489,34 @@
     },
     "export_failed": {
       "message": "Der Videoexport ist fehlgeschlagen: {error}"
+    },
+    "frames_path_shared": {
+      "message": "Den Speicherordner {path} nutzt schon {other}. Zwei Kameras in einem Ordner überschreiben gegenseitig ihre Bilder, deshalb startet diese Kamera nicht. Wähle in den Optionen der Kamera einen eigenen Ordner."
     }
   },
   "issues": {
     "camera_offline": {
       "title": "{entry_title} sendet keine neuen Bilder mehr",
       "description": "Die letzten {ticks} Aufnahmen haben exakt dasselbe Bild geliefert. Meist heißt das, dass die Kamera oder die Software dahinter steht. Bis sie sich erholt, werden keine Bilder gespeichert, im Zeitraffer entsteht also eine Lücke.\n\nPrüfe, ob die Kamera eingeschaltet ist und ob sich ihre Bild-URL noch im Browser öffnen lässt."
+    },
+    "frames_public": {
+      "title": "{entry_title}: Bilder sind öffentlich",
+      "description": "Der Speicherordner {path} liegt in www, das Home Assistant ohne Anmeldung unter /local/ ausliefert. Alle, die Home Assistant erreichen, können diese Bilder öffnen, und ihre Namen sind leicht zu erraten. Wähle in den Optionen der Kamera einen Ordner außerhalb von www und verschiebe oder lösche danach die Bilder, die in {path} geblieben sind."
+    },
+    "low_disk_stopped": {
+      "title": "Webcam-Aufnahmen angehalten: wenig Speicherplatz",
+      "description": "Keine Kamera speichert neue Bilder. Der Datenträger ist voller, als deine Speicherplatz-Regel erlaubt, oder die Archive haben ihre Größengrenze erreicht. Gib Platz frei oder ändere die Regel unter Speicherplatz in den Optionen einer Kamera. Die Aufnahmen laufen danach von selbst weiter."
+    },
+    "low_disk_pruned": {
+      "title": "Alte Webcam-Bilder wurden gelöscht, um Platz zu schaffen",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Alte Webcam-Bilder wurden gelöscht, um Platz zu schaffen",
+            "description": "Die Speicherplatz-Regel hat die Bilder von {days} ({freed_mb} MB) gelöscht. Um mehr Aufnahmen zu behalten, ändere die Regel unter Speicherplatz in den Optionen einer Kamera."
+          }
+        }
+      }
     }
   }
 }

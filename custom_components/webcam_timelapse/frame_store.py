@@ -96,6 +96,37 @@ def scan_slots(frames_dir: Path) -> list[int]:
     return slots
 
 
+def in_public_www(folder: Path, www: Path) -> bool:
+    """Whether ``folder`` is, or lies under, Home Assistant's ``www``.
+
+    ``www`` is served without login at ``/local/``, and frame names are
+    epoch seconds on a fixed grid, so an archive in there can be fetched
+    whole by anyone who can reach the instance. Both paths are resolved,
+    so ``..`` and symlinks don't hide where the folder really is.
+    """
+    return folder.resolve().is_relative_to(www.resolve())
+
+
+def same_folder(first: Path, second: Path) -> bool:
+    """Whether two paths resolve to the same folder."""
+    return first.resolve() == second.resolve()
+
+
+def frame_sizes(frames_dir: Path, slots: list[int]) -> list[tuple[int, int]]:
+    """``(slot, size)`` for each of ``slots``, oldest first.
+
+    A frame that is gone by the time it is measured (pruned by the
+    disk-space rule on another thread) is left out rather than raising.
+    """
+    sizes: list[tuple[int, int]] = []
+    for slot in slots:
+        try:
+            sizes.append((slot, frame_path(frames_dir, slot).stat().st_size))
+        except OSError:
+            continue
+    return sizes
+
+
 def prune(frames_dir: Path, slots: list[int], cutoff: int) -> list[int]:
     """Delete every frame strictly older than ``cutoff``; return what went.
 

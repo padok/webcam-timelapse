@@ -61,6 +61,20 @@ USER_AGENT: Final = (
 CONNECTION_KEYS: Final = (CONF_URL, CONF_VERIFY_SSL, CONF_USERNAME, CONF_PASSWORD)
 CONF_CAPTURE_INTERVAL: Final = "capture_interval"
 CONF_RETENTION_DAYS: Final = "retention_days"
+# Per camera: an archive size cap next to the keep-days retention; 0 = none.
+CONF_MAX_SIZE_GB: Final = "max_size_gb"
+# Across all cameras (stored once, see disk_guard.py).
+CONF_MIN_FREE_PERCENT: Final = "min_free_percent"
+CONF_TOTAL_CAP_GB: Final = "total_cap_gb"
+CONF_LOW_DISK_ACTION: Final = "low_disk_action"
+LOW_DISK_DELETE: Final = "delete_oldest"
+LOW_DISK_STOP: Final = "stop_capture"
+LOW_DISK_ACTIONS: Final[tuple[str, ...]] = (LOW_DISK_DELETE, LOW_DISK_STOP)
+GUARD_KEYS: Final[tuple[str, ...]] = (
+    CONF_MIN_FREE_PERCENT,
+    CONF_TOTAL_CAP_GB,
+    CONF_LOW_DISK_ACTION,
+)
 CONF_MAX_WIDTH: Final = "max_width"
 CONF_QUALITY: Final = "quality"
 CONF_LIVE_REFRESH: Final = "live_refresh"
@@ -71,6 +85,10 @@ CONF_LIGHT_SETTLE: Final = "light_settle"
 CONF_LIGHTS_MODE: Final = "lights_mode"
 CONF_LIGHTS_WINDOW_START: Final = "lights_window_start"
 CONF_LIGHTS_WINDOW_END: Final = "lights_window_end"
+# Capture only between two clock times; off captures around the clock.
+CONF_ACTIVE_HOURS: Final = "active_hours"
+CONF_ACTIVE_START: Final = "active_start"
+CONF_ACTIVE_END: Final = "active_end"
 # Read, never written: the on/off switch that `lights_mode` replaced. An
 # entry saved before the mode existed still carries it, and "night" is what
 # it meant.
@@ -91,6 +109,12 @@ LIGHTS_MODES: Final[tuple[str, ...]] = (
 DEFAULT_NAME: Final = "Webcam"
 DEFAULT_CAPTURE_INTERVAL: Final = 10  # minutes
 DEFAULT_RETENTION_DAYS: Final = 14
+DEFAULT_MAX_SIZE_GB: Final = 0.0
+MAX_SIZE_GB: Final = 100_000
+# Off by default: an update must never start deleting footage on its own.
+DEFAULT_MIN_FREE_PERCENT: Final = 0.0
+DEFAULT_TOTAL_CAP_GB: Final = 0.0
+DEFAULT_LOW_DISK_ACTION: Final = LOW_DISK_DELETE
 DEFAULT_MAX_WIDTH: Final = 1024  # px; 0 == keep native width
 DEFAULT_QUALITY: Final = 78  # WebP quality
 DEFAULT_LIVE_REFRESH: Final = 30  # seconds; 0 == archive-only
@@ -102,6 +126,8 @@ DEFAULT_LIGHT_SETTLE: Final = 3
 DEFAULT_LIGHTS_MODE: Final = LIGHTS_MODE_ALWAYS
 DEFAULT_LIGHTS_WINDOW_START: Final = "20:00:00"
 DEFAULT_LIGHTS_WINDOW_END: Final = "06:00:00"
+DEFAULT_ACTIVE_START: Final = "06:00:00"
+DEFAULT_ACTIVE_END: Final = "22:00:00"
 
 # --- Bounds ---------------------------------------------------------------
 
@@ -136,7 +162,9 @@ CAPTURE_SECOND_MAX: Final = 29
 
 ALLOWED_MAX_WIDTHS: Final[tuple[int, ...]] = (0, 640, 800, 1024, 1280, 1600, 1920)
 
-MIN_RETENTION_DAYS: Final = 1
+# 0 = no age limit: frames stay until the size cap or the low-disk rule
+# removes them; with neither set, nothing does.
+MIN_RETENTION_DAYS: Final = 0
 MAX_RETENTION_DAYS: Final = 365
 MIN_QUALITY: Final = 40
 MAX_QUALITY: Final = 95

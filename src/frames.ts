@@ -287,34 +287,6 @@ export function playbackCadence(speed: number): PlaybackCadence {
 }
 
 /**
- * Where playback goes next, or `null` to stop.
- *
- * Wraps the stride in the two rules that keep fast playback honest at the
- * ends of the archive:
- *
- * A stride wider than one can jump clean over the last frame — at 64x it
- * overshoots by up to three — which would strand the playhead short of
- * live, never light the `atLive` state, and leave the newest frame
- * unwatchable at speed. So an overshoot falls back to the newest frame
- * instead of stopping early.
- *
- * That fallback must only ever move *forward*. Returning a position at or
- * behind the current one would hand the playback loop a value it treats as
- * progress, and the loop would spin on the last frame forever.
- */
-export function nextPlaybackPosition(
-  present: Uint8Array,
-  position: number,
-  stride: number,
-): number | null {
-  const next = nextPresent(present, position + Math.max(1, stride));
-  if (next !== null) return next;
-
-  const last = nextPresent(present, present.length - 1, -1);
-  return last !== null && last > position ? last : null;
-}
-
-/**
  * Which frames to newly request to keep the prefetch window full.
  *
  * Returns only the positions that have just entered the window, never the
@@ -369,7 +341,7 @@ export function prefetchWindow(
  * - `pending` — the element is not holding the requested frame *yet*. It
  *   is still showing whatever it had before.
  */
-export type FrameReadiness = "ready" | "failed" | "pending";
+type FrameReadiness = "ready" | "failed" | "pending";
 
 /**
  * Decide readiness from the element's own view of itself.

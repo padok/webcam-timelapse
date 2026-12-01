@@ -18,7 +18,13 @@
     "previous": "Previous frame",
     "next": "Next frame",
     "speed": "Playback speed {v}x",
-    "now": "Jump to now"
+    "now": "Jump to now",
+    "previous_day": "Previous day",
+    "next_day": "Next day",
+    "day": "Day",
+    "fullscreen_close": "Close full screen",
+    "loop_on": "Repeat the day",
+    "loop_off": "Stop at the end of the day"
   },
   "track": {
     "label": "Timeline position"
@@ -59,7 +65,11 @@
       "overlay_title": "Shown above the readings. Leave empty for no heading.",
       "overlay_title_left": "Shown above the readings. Leave empty for no heading.",
       "show_sun": "Shades the hours between sunset and sunrise on the timeline and the graphs, using your Home Assistant location.",
-      "show_export": "Adds an export button to the player bar. The video is rendered by Home Assistant and saved to the media folder."
+      "show_export": "Adds an export button to the player bar. The video is rendered by Home Assistant and saved to the media folder.",
+      "day_timeline": "The scrubber covers the chosen day, with a date picker and day arrows. Off: one scrubber across the whole archive.",
+      "loop": "At the end of the day (or the archive) playback starts again from its first frame.",
+      "tap_fullscreen": "Off: a tap on the picture opens the camera's dialog.",
+      "show_name": "Shown when no title is set."
     },
     "deflicker": "Smooth brightness",
     "show_icon": "Show icon",
@@ -84,7 +94,10 @@
       "no_marks": "No markers",
       "autoplay": "Plays automatically",
       "export_on": "Video export",
-      "export_off": "No video export"
+      "export_off": "No video export",
+      "one_day": "One day",
+      "whole_archive": "Whole archive",
+      "loops": "Loops"
     },
     "new_entity": "New entity",
     "color_default": "Theme accent colour",
@@ -92,13 +105,24 @@
     "row_helper": {
       "show_icon": "Uses the entity's own icon from Home Assistant.",
       "graph_hours": "Follows the card's graph window unless you change it."
+    },
+    "day_timeline": "One day at a time",
+    "loop": "Loop",
+    "tap_fullscreen": "Tap for full screen",
+    "title_size": "Title size",
+    "show_name": "Show the camera name",
+    "sizes": {
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large"
     }
   },
   "actions": {
     "show_camera": "Show camera details",
     "show_entity": "Show details for {v}",
     "hide_readings": "Hide readings",
-    "show_readings": "Show readings"
+    "show_readings": "Show readings",
+    "show_fullscreen": "Show full screen"
   },
   "export": {
     "open": "Export video",

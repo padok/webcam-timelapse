@@ -19,7 +19,7 @@ const WIDTH = 240;
 const HEIGHT = 44;
 const PADDING = 3;
 
-export interface SparklineOptions {
+interface SparklineOptions {
   points: HistoryPoint[];
   /** Epoch ms of the playhead, drawn as a vertical marker down the middle. */
   at: number;

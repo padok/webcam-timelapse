@@ -20,6 +20,17 @@ import {
   WS_LUMA,
   WS_RESOLVE_MEDIA,
 } from "./const";
+import {
+  archiveDays,
+  type ArchiveDay,
+  dayAt,
+  dayForDate,
+  dayWithFrames,
+  nextInWindow,
+  sameTimeOn,
+  windowEnds,
+  windowIndex,
+} from "./days";
 import { DEFAULT_DEFLICKER, deflickerGains, type LumaSeries, radiusForStrength } from "./deflicker";
 import {
   ASPECT_ICONS,
@@ -80,7 +91,6 @@ import {
   type FrameIndex,
   frameReadiness,
   hasFrames,
-  nextPlaybackPosition,
   nextPresent,
   type PlaybackCadence,
   playbackCadence,
@@ -89,6 +99,7 @@ import {
   prefetchWindow,
   presenceBitmap,
   shouldAutoplay,
+  slotAt,
   urlAt,
 } from "./frames";
 import {
@@ -125,6 +136,34 @@ const SCRUB_QUIET_MS = 80;
  * genuinely dead source still reports itself.
  */
 const FRAME_SETTLE_MS = 1500;
+/**
+ * What the time row takes besides the scrubber: ‹ ▶ › (124 px), the
+ * clock (~48 px) and the margins. Under 300 px the step buttons are
+ * hidden and only the play button and the clock stay.
+ */
+const TIME_ROW_CHROME_PX = 190;
+const TIME_ROW_CHROME_NARROW_PX = 110;
+
+const LOOP_KEY = "webcam-timelapse:loop:";
+
+/** The repeat choice this browser remembers for a camera, if any. */
+function readLoopChoice(camera: string): boolean | undefined {
+  try {
+    const stored = window.localStorage.getItem(LOOP_KEY + camera);
+    return stored === null ? undefined : stored === "1";
+  } catch {
+    // Private windows and locked-down WebViews throw on storage access.
+    return undefined;
+  }
+}
+
+function storeLoopChoice(camera: string, loop: boolean): void {
+  try {
+    window.localStorage.setItem(LOOP_KEY + camera, loop ? "1" : "0");
+  } catch {
+    // Not remembered, which only costs the viewer one tap next time.
+  }
+}
 
 interface WindowWithCustomCards extends Window {
   customCards?: {
@@ -161,6 +200,8 @@ export class WebcamTimelapseCard extends LitElement {
   @state() private position = 0;
   @state() private playing = false;
   @state() private speed = 1;
+  /** Repeat the day (or the archive) at its end; see toggleLoop. */
+  @state() private looping: boolean = DEFAULTS.loop;
   @state() private trackWidth = 600;
   @state() private indexError: string | undefined;
   @state() private frameError: string | undefined;
@@ -232,6 +273,19 @@ export class WebcamTimelapseCard extends LitElement {
   /** Counts subscriptions, so a stale one resolving late is dropped. */
   private exportSubscription = 0;
 
+  /**
+   * The full-screen layer, a child of document.body.
+   *
+   * Not inside this card: the host is a size container, and containment
+   * makes it the containing block of every fixed-position descendant, so
+   * a `position: fixed` overlay in the shadow root would fill the card
+   * and nothing more.
+   */
+  private fullscreenLayer: HTMLElement | undefined;
+  /** What the picture shows now: the src of the layer last revealed. */
+  private shownSrc: string | undefined;
+  private daysCache?: { key: string; days: ArchiveDay[] };
+
   /** Not @state: derived from the playhead, never a reason to re-render. */
   private nightCache?: { key: string; bands: NightBand[] };
 
@@ -297,6 +351,7 @@ export class WebcamTimelapseCard extends LitElement {
       entities_left: (config.entities_left ?? []).filter((row) => row?.entity),
     });
     this.speed = SPEEDS.includes(this.config.speed as never) ? this.config.speed : DEFAULT_SPEED;
+    this.looping = readLoopChoice(this.config.camera_entity) ?? this.config.loop;
     // Size the ring for the speed the card actually starts at. Left at the
     // 1x default it held four slots while the window asked for sixteen, so
     // three quarters of every prefetch was dropped the moment it was
@@ -322,8 +377,9 @@ export class WebcamTimelapseCard extends LitElement {
     // Masonry balances its columns with this, and HA starts a card at
     // this many rows (capped at 8) when "Fit height to content" is turned
     // off. Measured in a 525 px column, 2026-11-01: the 4:3 stage plus
-    // the timeline is 478 px, 50 px to the unit; a title adds its header.
-    return this.config?.title ? 11 : 10;
+    // the timeline is 478 px, 50 px to the unit (the archive timeline);
+    // the name row (a title, or show_name) adds one unit.
+    return this.config?.title || this.config?.show_name ? 11 : 10;
   }
 
   getGridOptions(): Record<string, unknown> {
@@ -377,6 +433,7 @@ export class WebcamTimelapseCard extends LitElement {
     this.frames.clear();
     this.unsubscribeExport();
     this.watching = false;
+    this.closeFullscreen();
   }
 
   protected override willUpdate(changed: PropertyValues): void {
@@ -496,13 +553,22 @@ export class WebcamTimelapseCard extends LitElement {
       ...entities.map((row) => row.graph_hours ?? 0),
     );
 
+    // Retention 0 has no age limit, so the archive's own age decides
+    // how far back the readings have to reach.
+    const spanDays =
+      this.index.retention_days > 0
+        ? this.index.retention_days
+        : this.index.t0 === null
+          ? 14
+          : Math.ceil((Date.now() / 1000 - this.index.t0) / 86_400);
+
     this.history = await fetchOverlayHistory(
       this.hass,
       entities.map((row) => row.entity),
       {
         // Cover the whole archive so scrubbing to the oldest frame still
         // resolves a reading; +1 day of slack for the retention boundary.
-        days: (this.index.retention_days || 14) + 1 + Math.ceil(graphHours / 48),
+        days: spanDays + 1 + Math.ceil(graphHours / 48),
         timeAttributes,
       },
     );
@@ -560,9 +626,18 @@ export class WebcamTimelapseCard extends LitElement {
       if (advance) {
         // Stride, not one: above the decode ceiling the only way to play
         // faster is to skip frames rather than paint them sooner.
-        const next = nextPlaybackPosition(this.present, this.position, this.cadence.stride);
+        // Inside the window the scrubber covers: the chosen day on the
+        // day timeline, the archive otherwise. With `loop` the window
+        // starts again at its first frame; without, playback settles on
+        // its last.
+        const next = nextInWindow(
+          this.present,
+          this.position,
+          this.cadence.stride,
+          this.window,
+          this.looping,
+        );
         if (next === null) {
-          // Settle on the newest frame rather than looping silently past it.
           this.playing = false;
           break;
         }
@@ -648,18 +723,59 @@ export class WebcamTimelapseCard extends LitElement {
   }
 
   private togglePlay = (): void => {
-    // Pressing play while parked on the newest frame should replay the
-    // archive, not do nothing. Sitting at the live edge is the default
-    // resting position, so "play" there almost always means "show me what
-    // happened", and there is nothing forward to advance into.
-    if (!this.playing && this.atLive) {
-      const first = nextPresent(this.present, 0);
+    // Pressing play on the last frame of the window (the newest frame, or
+    // the end of a day on the day timeline) replays the window from its
+    // first frame: the whole archive, or that one day. Sitting at the live
+    // edge is the default resting position, so "play" there almost always
+    // means "show me what happened", and there is nothing forward to
+    // advance into.
+    const { from, to } = this.window;
+    const ends = windowEnds(this.present, from, to);
+    if (!this.playing && ends !== null && (this.atLive || this.position >= ends.last)) {
       // Position only — the loop paints it on its first pass.
-      if (first !== null) this.position = first;
+      this.position = ends.first;
     }
     this.playing = !this.playing;
     this.reconcilePlayback();
   };
+
+  /**
+   * The repeat button. Remembered per camera in this browser, so a viewer
+   * who turned it off on the kitchen tablet finds it off there tomorrow;
+   * the card's `loop` option is only where it starts.
+   */
+  private toggleLoop = (): void => {
+    this.looping = !this.looping;
+    storeLoopChoice(this.config?.camera_entity ?? "", this.looping);
+  };
+
+  private renderLoopButton(): TemplateResult {
+    return html`<ha-icon-button
+      class="loop ${this.looping ? "on" : ""}"
+      .label=${this.t(this.looping ? "controls.loop_off" : "controls.loop_on")}
+      aria-pressed=${this.looping ? "true" : "false"}
+      @click=${this.toggleLoop}
+    >
+      <ha-icon .icon=${this.looping ? "mdi:repeat" : "mdi:repeat-off"}></ha-icon>
+    </ha-icon-button>`;
+  }
+
+  /**
+   * The name above the picture: the card's title, else the camera's own
+   * name unless `show_name` is off. One line, ellipsised, in one of three
+   * sizes — compact by default, so it does not cost the picture a row of
+   * large type on a phone.
+   */
+  private renderName(): TemplateResult | typeof nothing {
+    const config = this.config;
+    if (!config) return nothing;
+    const fallback = config.show_name
+      ? (this.hass?.states[config.camera_entity]?.attributes.friendly_name ?? config.camera_entity)
+      : undefined;
+    const text = config.title?.trim() || fallback;
+    if (!text) return nothing;
+    return html`<div class="name ${config.title_size}" title=${text}>${text}</div>`;
+  }
 
   private cycleSpeed = (): void => {
     const next = SPEEDS[(SPEEDS.indexOf(this.speed as never) + 1) % SPEEDS.length];
@@ -786,6 +902,8 @@ export class WebcamTimelapseCard extends LitElement {
 
       this.revealFrame(incoming, this.useLayerA ? this.layerA : this.layerB);
       this.useLayerA = !this.useLayerA;
+      this.shownSrc = incoming.src;
+      this.updateFullscreen();
       this.noteFrameSize(incoming.naturalWidth, incoming.naturalHeight);
       this.loadedPosition = position;
       this.frameError = undefined;
@@ -1078,9 +1196,9 @@ export class WebcamTimelapseCard extends LitElement {
     const drag = this.exportDrag;
     const range = this.exportSelection;
     if (!drag || drag.kind === "crop" || range === null || drag.track.width <= 0) return;
-    const last = Math.max(0, this.index.count - 1);
+    const { from, to } = this.window;
     const share = Math.min(1, Math.max(0, (event.clientX - drag.track.left) / drag.track.width));
-    const position = Math.round(share * last);
+    const position = from + Math.round(share * (to - from));
     this.exportRange =
       drag.kind === "start"
         ? withStart(range, position, this.index.count)
@@ -1410,6 +1528,149 @@ export class WebcamTimelapseCard extends LitElement {
     return this.position >= this.index.count - 1;
   }
 
+  /** The archive in local days, recomputed only when the index changes. */
+  private get days(): ArchiveDay[] {
+    const key = [
+      this.index.t0,
+      this.index.count,
+      this.index.step,
+      JSON.stringify(this.index.gaps),
+      this.timeZone,
+    ].join("|");
+    if (this.daysCache?.key !== key) {
+      this.daysCache = { key, days: archiveDays(this.index, this.present, this.timeZone) };
+    }
+    return this.daysCache.days;
+  }
+
+  /**
+   * The stretch of the grid the scrubber covers and playback stays in:
+   * the day the playhead is on with the day timeline, the whole archive
+   * without. Derived from the playhead rather than stored, so every way
+   * of moving it — scrub, step, "now", the index following the live edge
+   * — takes the day along without a second piece of state to keep in step.
+   */
+  private get window(): { from: number; to: number } {
+    const whole = { from: 0, to: Math.max(0, this.index.count - 1) };
+    if (!this.config?.day_timeline) return whole;
+    const day = this.days[dayAt(this.days, this.position)];
+    return day ? { from: day.from, to: day.to } : whole;
+  }
+
+  /** Page to the previous or next day with frames, at the same clock time. */
+  private shiftDay(direction: 1 | -1): void {
+    const days = this.days;
+    const target = dayWithFrames(days, dayAt(days, this.position) + direction, direction);
+    if (target < 0) return;
+    this.moveToDay(days[target]!);
+  }
+
+  /** The date picker: that day, or the next one the archive has frames for. */
+  private onPickDate = (event: Event): void => {
+    const date = (event.target as HTMLInputElement).value;
+    if (!date) return;
+    const target = dayForDate(this.days, date);
+    if (target >= 0) this.moveToDay(this.days[target]!);
+  };
+
+  private moveToDay(day: ArchiveDay): void {
+    this.goTo(sameTimeOn(this.index, this.present, day, this.position, this.timeZone));
+  }
+
+  // --- full screen -------------------------------------------------
+
+  /**
+   * Show the picture over the whole page. A tap, Escape, Enter or Space
+   * closes it; the arrow keys step.
+   *
+   * The frame on screen is shown, not the live image, so a viewer who
+   * scrubbed to yesterday noon gets yesterday noon, larger. It keeps
+   * following the playhead while open: playback, the arrow keys and the
+   * index refresh all paint through it.
+   */
+  private openFullscreen(): void {
+    if (this.fullscreenLayer || !this.shownSrc) return;
+    const layer = document.createElement("div");
+    layer.setAttribute("role", "dialog");
+    layer.setAttribute("aria-modal", "true");
+    layer.setAttribute("aria-label", this.t("actions.show_fullscreen"));
+    layer.tabIndex = -1;
+    Object.assign(layer.style, {
+      position: "fixed",
+      inset: "0",
+      zIndex: "9999",
+      display: "flex",
+      flexDirection: "column",
+      alignItems: "center",
+      justifyContent: "center",
+      background: "rgba(0, 0, 0, 0.92)",
+      cursor: "zoom-out",
+    });
+    const image = document.createElement("img");
+    image.alt = "";
+    Object.assign(image.style, {
+      maxWidth: "100vw",
+      maxHeight: "calc(100vh - 40px)",
+      objectFit: "contain",
+    });
+    const caption = document.createElement("div");
+    Object.assign(caption.style, {
+      color: "#fff",
+      font: "14px var(--ha-font-family-body, sans-serif)",
+      padding: "8px",
+    });
+    layer.append(image, caption);
+    layer.addEventListener("click", this.closeFullscreen);
+    layer.addEventListener("keydown", this.onFullscreenKey);
+    document.body.append(layer);
+    this.fullscreenLayer = layer;
+    this.updateFullscreen();
+    layer.focus();
+  }
+
+  private closeFullscreen = (): void => {
+    const layer = this.fullscreenLayer;
+    if (!layer) return;
+    this.fullscreenLayer = undefined;
+    layer.remove();
+    // Focus back where the viewer opened it from.
+    this.renderRoot.querySelector<HTMLElement>(".layers")?.focus();
+  };
+
+  private onFullscreenKey = (event: KeyboardEvent): void => {
+    if (event.key === "Escape" || event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      this.closeFullscreen();
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      this.stepBy(event.key === "ArrowLeft" ? -1 : 1);
+    } else if (event.key === "Tab") {
+      // The layer is modal and holds nothing else to focus: Tab would
+      // otherwise walk on through the dashboard hidden behind it.
+      event.preventDefault();
+    }
+  };
+
+  /** Bring the open full-screen layer up to the frame on the stage. */
+  private updateFullscreen(): void {
+    const layer = this.fullscreenLayer;
+    if (!layer || !this.shownSrc) return;
+    const image = layer.querySelector("img");
+    const caption = layer.querySelector("div");
+    if (!image || !caption) return;
+    if (image.src !== this.shownSrc) image.src = this.shownSrc;
+    image.style.filter = this.frameFilter;
+    const slot = slotAt(this.index, this.position);
+    const camera = this.config?.camera_entity ?? "";
+    const name = this.config?.title ?? this.hass?.states[camera]?.attributes.friendly_name;
+    const when = this.atLive
+      ? this.t("badge.live")
+      : slot === null
+        ? ""
+        : formatStamp(slot, this.timeZone, this.language);
+    caption.textContent = [name, when].filter(Boolean).join(" · ");
+  }
+
   private get onGap(): boolean {
     return this.present.length > 0 && !this.present[this.position];
   }
@@ -1425,32 +1686,37 @@ export class WebcamTimelapseCard extends LitElement {
     // is what the user needs to fix the config.
     if (!(this.config.camera_entity in this.hass.states)) {
       return html`
-        <ha-card .header=${this.config.title ?? nothing}>
+        <ha-card>
           ${versionBanner(this.hass, {
             domain: "webcam_timelapse",
             version: CARD_VERSION,
             name: "Webcam Timelapse",
             preview: this.preview,
           })}
+          ${this.renderName()}
           ${this.renderMissing([this.config.camera_entity])}
         </ha-card>
       `;
     }
 
     return html`
-      <ha-card
-        .header=${this.config.title ?? nothing}
-        class=${this._fixedHeight ? "fixed-height" : ""}
-      >
+      <ha-card class=${this._fixedHeight ? "fixed-height" : ""}>
         ${versionBanner(this.hass, {
           domain: "webcam_timelapse",
           version: CARD_VERSION,
           name: "Webcam Timelapse",
           preview: this.preview,
         })}
+        ${this.renderName()}
         ${this.renderStage(slot)}
         ${this.renderMissingReadouts()}
-        ${hasFrames(this.index) ? this.renderTimeline(slot) : nothing}
+        ${
+          !hasFrames(this.index)
+            ? nothing
+            : this.config.day_timeline
+              ? html`${this.renderDayRow()}${this.renderTimeRow(slot)}`
+              : this.renderTimeline(slot)
+        }
         ${
           hasFrames(this.index) && this.config.show_export && this.exportOpen
             ? this.renderExport()
@@ -1488,6 +1754,24 @@ export class WebcamTimelapseCard extends LitElement {
     return missing.length === 0 ? nothing : this.renderMissing(missing);
   }
 
+  /**
+   * The filter over the frame: deflicker gain, and the gap dimming.
+   *
+   * A CSS filter, so the correction costs GPU compositing rather than
+   * any pixel work of ours — and the stored frame is never altered, so
+   * turning deflicker off restores the original exactly. On a gap the
+   * last real frame stays on screen but visibly not-current rather than
+   * silently lying. This dims via filter rather than opacity so it cannot
+   * fight the fade, which owns opacity outright.
+   */
+  private get frameFilter(): string {
+    const gain = this.gains[this.position] ?? 1;
+    const effects: string[] = [];
+    if (gain !== 1) effects.push(`brightness(${gain.toFixed(3)})`);
+    if (this.onGap) effects.push("grayscale(0.5)", "brightness(0.5)");
+    return effects.length > 0 ? effects.join(" ") : "none";
+  }
+
   private renderStage(slot: number | null): TemplateResult {
     if (!hasFrames(this.index)) {
       return html`
@@ -1509,18 +1793,7 @@ export class WebcamTimelapseCard extends LitElement {
       `;
     }
 
-    // A CSS filter, so the correction costs GPU compositing rather than
-    // any pixel work of ours — and the stored frame is never altered, so
-    // turning deflicker off restores the original exactly.
-    const gain = this.gains[this.position] ?? 1;
-    const effects: string[] = [];
-    if (gain !== 1) effects.push(`brightness(${gain.toFixed(3)})`);
-    // Playhead is on a gap: keep the last real frame on screen but make
-    // it visibly not-current rather than silently lying. This dims via
-    // filter rather than opacity so it cannot fight the fade, which owns
-    // opacity outright.
-    if (this.onGap) effects.push("grayscale(0.5)", "brightness(0.5)");
-    const filter = effects.length > 0 ? effects.join(" ") : "none";
+    const filter = this.frameFilter;
     // Bound on the stage, not on the layers: Lit sets the whole style
     // attribute, so a binding on a layer would wipe the opacity, z-index
     // and transition that revealFrame() writes there.
@@ -1534,7 +1807,9 @@ export class WebcamTimelapseCard extends LitElement {
           class="layers"
           role="button"
           tabindex="0"
-          aria-label=${this.t("actions.show_camera")}
+          aria-label=${this.t(
+            this.config?.tap_fullscreen ? "actions.show_fullscreen" : "actions.show_camera",
+          )}
           @keydown=${(event: KeyboardEvent) =>
             this.onActivateKey(event, this.config!.camera_entity)}
         >
@@ -1567,7 +1842,7 @@ export class WebcamTimelapseCard extends LitElement {
               ? html`<div class="badge live">${this.t("badge.live")}</div>`
               : nothing
         }
-        ${this.renderControls()}
+        ${this.config?.day_timeline ? nothing : this.renderControls()}
         ${this.renderPlayer()}
       </div>
     `;
@@ -1841,7 +2116,15 @@ export class WebcamTimelapseCard extends LitElement {
   private onActivateKey(event: KeyboardEvent, entityId: string): void {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
-    this.fireMoreInfo(entityId);
+    if (entityId === this.config?.camera_entity) this.activatePicture();
+    else this.fireMoreInfo(entityId);
+  }
+
+  /** A tap on the picture: full screen, or the camera's dialog. */
+  private activatePicture(): void {
+    if (!this.config) return;
+    if (this.config.tap_fullscreen) this.openFullscreen();
+    else this.fireMoreInfo(this.config.camera_entity);
   }
 
   /**
@@ -1879,29 +2162,38 @@ export class WebcamTimelapseCard extends LitElement {
           node.classList.contains("readout-fold")),
     );
     if (aimedElsewhere) return;
-    if (this.config) this.fireMoreInfo(this.config.camera_entity);
+    this.activatePicture();
   };
+
+  /**
+   * Step back, play or pause, step forward: the transport, shared by the
+   * pill over the picture and the day timeline's time row. Only the step
+   * icons differ, skip arrows on the pill and chevrons in the row.
+   */
+  private renderTransport(previousIcon: string, nextIcon: string): TemplateResult {
+    return html`<ha-icon-button
+        class="step"
+        .label=${this.t("controls.previous")}
+        @click=${() => this.stepBy(-1)}
+      >
+        <ha-icon icon=${previousIcon}></ha-icon>
+      </ha-icon-button>
+      <ha-icon-button
+        class="play"
+        .label=${this.playing ? this.t("controls.pause") : this.t("controls.play")}
+        @click=${this.togglePlay}
+      >
+        <ha-icon .icon=${this.playing ? "mdi:pause" : "mdi:play"}></ha-icon>
+      </ha-icon-button>
+      <ha-icon-button class="step" .label=${this.t("controls.next")} @click=${() => this.stepBy(1)}>
+        <ha-icon icon=${nextIcon}></ha-icon>
+      </ha-icon-button>`;
+  }
 
   private renderControls(): TemplateResult {
     return html`
       <div class="controls">
-        <ha-icon-button
-          class="step"
-          .label=${this.t("controls.previous")}
-          @click=${() => this.stepBy(-1)}
-        >
-          <ha-icon icon="mdi:skip-previous"></ha-icon>
-        </ha-icon-button>
-        <ha-icon-button
-          class="play"
-          .label=${this.playing ? this.t("controls.pause") : this.t("controls.play")}
-          @click=${this.togglePlay}
-        >
-          <ha-icon .icon=${this.playing ? "mdi:pause" : "mdi:play"}></ha-icon>
-        </ha-icon-button>
-        <ha-icon-button class="step" .label=${this.t("controls.next")} @click=${() => this.stepBy(1)}>
-          <ha-icon icon="mdi:skip-next"></ha-icon>
-        </ha-icon-button>
+        ${this.renderTransport("mdi:skip-previous", "mdi:skip-next")}
 
         <span class="sep" aria-hidden="true"></span>
 
@@ -1912,6 +2204,7 @@ export class WebcamTimelapseCard extends LitElement {
         >
           ${this.speed}×
         </button>
+        ${this.renderLoopButton()}
         <ha-icon-button .label=${this.t("controls.now")} @click=${this.jumpToNow}>
           <ha-icon icon="mdi:update"></ha-icon>
         </ha-icon-button>
@@ -1930,6 +2223,97 @@ export class WebcamTimelapseCard extends LitElement {
   }
 
   /**
+   * The day timeline's first row: the day, and the buttons that are not
+   * transport.
+   *
+   * ‹ date › on the left, then speed, repeat, back to now, and export: the same
+   * controls the picture's pill carries on the archive timeline, moved
+   * off the picture so nothing covers it and next to the date they act
+   * on. `min` and `max` keep the date picker inside the archive, and
+   * dayForDate moves a date without frames forward to one with.
+   */
+  private renderDayRow(): TemplateResult {
+    const days = this.days;
+    const at = dayAt(days, this.position);
+    const day = days[at];
+    const first = days[dayWithFrames(days, 0, 1)];
+    const newest = days[dayWithFrames(days, days.length - 1, -1)];
+    return html`
+      <div class="dayrow">
+        <ha-icon-button
+          class="day-step"
+          .label=${this.t("controls.previous_day")}
+          .disabled=${dayWithFrames(days, at - 1, -1) < 0}
+          @click=${() => this.shiftDay(-1)}
+        >
+          <ha-icon icon="mdi:chevron-left"></ha-icon>
+        </ha-icon-button>
+        <input
+          class="day-picker"
+          type="date"
+          aria-label=${this.t("controls.day")}
+          .value=${day?.date ?? ""}
+          min=${first?.date ?? ""}
+          max=${newest?.date ?? ""}
+          @change=${this.onPickDate}
+        />
+        <ha-icon-button
+          class="day-step"
+          .label=${this.t("controls.next_day")}
+          .disabled=${dayWithFrames(days, at + 1, 1) < 0}
+          @click=${() => this.shiftDay(1)}
+        >
+          <ha-icon icon="mdi:chevron-right"></ha-icon>
+        </ha-icon-button>
+        <span class="grow"></span>
+        <button
+          class="speed"
+          @click=${this.cycleSpeed}
+          aria-label=${this.t("controls.speed", String(this.speed))}
+        >
+          ${this.speed}×
+        </button>
+        ${this.renderLoopButton()}
+        <button
+          class="now ${this.atLive ? "on" : ""}"
+          aria-pressed=${this.atLive ? "true" : "false"}
+          aria-label=${this.t("controls.now")}
+          @click=${this.jumpToNow}
+        >
+          ${this.t("badge.live")}
+        </button>
+        ${
+          this.config?.show_export === true
+            ? html`<ha-icon-button
+                class="export-toggle"
+                .label=${this.t(this.exportOpen ? "export.close" : "export.open")}
+                @click=${this.toggleExport}
+              >
+                <ha-icon .icon=${this.exportOpen ? "mdi:close" : "mdi:movie-open-outline"}></ha-icon>
+              </ha-icon-button>`
+            : nothing
+        }
+      </div>
+    `;
+  }
+
+  /**
+   * The day timeline's second row: ‹ ▶ › and the scrubber over the day,
+   * with the clock time of the frame on the right.
+   */
+  private renderTimeRow(slot: number | null): TemplateResult {
+    return html`
+      <div class="timerow">
+        ${this.renderTransport("mdi:chevron-left", "mdi:chevron-right")}
+        ${this.renderTimeline(slot)}
+        <span class="clock">
+          ${slot === null ? "–" : formatClock(slot, this.timeZone, this.language)}
+        </span>
+      </div>
+    `;
+  }
+
+  /**
    * Scrubber and ruler as one object.
    *
    * The marks live inside the track and are painted first, so the rail,
@@ -1943,11 +2327,17 @@ export class WebcamTimelapseCard extends LitElement {
    * same percentage as the marks, so the three bands cannot drift apart.
    */
   private renderTimeline(slot: number | null): TemplateResult {
-    const last = Math.max(1, this.index.count - 1);
-    const fill = (this.position / last) * 100;
+    // The stretch this scrubber covers, and the index rebased onto it, so
+    // the ruler, the nights and the gap runs draw the day by being handed
+    // the day. On the archive timeline both are simply the archive.
+    const { from, to } = this.window;
+    const dayMode = this.config?.day_timeline === true;
+    const view = dayMode ? windowIndex(this.index, from, to) : this.index;
+    const last = Math.max(1, view.count - 1);
+    const fill = ((this.position - from) / last) * 100;
     const ticks = this.config?.show_dayticks === true;
     const { days, times } = ticks
-      ? this.rulerFor()
+      ? this.rulerFor(view)
       : { days: [] as DayTick[], times: [] as TimeTick[] };
 
     // Independent of show_dayticks: night is context for the footage, not
@@ -1955,13 +2345,17 @@ export class WebcamTimelapseCard extends LitElement {
     // said anything about wanting the dark stretches unmarked.
     const nights =
       this.config?.show_sun === true && this.index.t0 !== null
-        ? this.nightsBetween(this.index.t0 * 1000, (this.index.t0 + last * this.index.step) * 1000)
+        ? this.nightsBetween(
+            (this.index.t0 + from * this.index.step) * 1000,
+            (this.index.t0 + (from + last) * this.index.step) * 1000,
+          )
         : [];
 
     return html`
       <div class="timeline">
         ${
-          ticks
+          // One day has no day boundaries to label, only clock times.
+          ticks && !dayMode
             ? html`<div class="band dates" aria-hidden="true">
               ${days.map((tick) =>
                 tick.label
@@ -2007,7 +2401,7 @@ export class WebcamTimelapseCard extends LitElement {
           }
           <div class="rail"></div>
         <div class="fill" style="width:${fill}%"></div>
-        ${this.index.gaps.map(([start, length]) => {
+        ${view.gaps.map(([start, length]) => {
           const left = (start / last) * 100;
           const width = (length / last) * 100;
           return html`<div
@@ -2017,8 +2411,8 @@ export class WebcamTimelapseCard extends LitElement {
         })}
         <input
           type="range"
-          min="0"
-          max=${last}
+          min=${from}
+          max=${to}
           step="1"
           .value=${String(this.position)}
           aria-label=${this.t("track.label")}
@@ -2056,13 +2450,31 @@ export class WebcamTimelapseCard extends LitElement {
   private renderExportBand(): TemplateResult | typeof nothing {
     const range = this.exportOpen ? this.exportSelection : null;
     if (range === null) return nothing;
-    const band = rangeBand(range, this.index.count);
+    const band = this.bandOnTrack(range);
+    if (band === null) return nothing;
     return html`<div
       class="export-band"
       role="img"
       aria-label=${this.t("export.band")}
       style="left:${band.left.toFixed(3)}%;width:${band.width.toFixed(3)}%"
     ></div>`;
+  }
+
+  /**
+   * Where an export range sits on the scrubber, as percentages of the
+   * stretch it covers; null when none of it is on the stretch the scrubber
+   * shows. Clipped
+   * at the edges, so a range running into another day reads as going on
+   * past the end of the bar.
+   */
+  private bandOnTrack(range: ExportRange): { left: number; width: number } | null {
+    const { from, to } = this.window;
+    if (range.end < from || range.start > to) return null;
+    const clipped = {
+      start: Math.max(range.start, from) - from,
+      end: Math.min(range.end, to) - from,
+    };
+    return rangeBand(clipped, to - from + 1);
   }
 
   /**
@@ -2469,7 +2881,8 @@ export class WebcamTimelapseCard extends LitElement {
   private renderExportHandles(): TemplateResult | typeof nothing {
     const range = this.exportOpen ? this.exportSelection : null;
     if (range === null || this.exportRunning) return nothing;
-    const band = rangeBand(range, this.index.count);
+    const band = this.bandOnTrack(range);
+    if (band === null) return nothing;
     const handle = (kind: "start" | "end", left: number): TemplateResult =>
       html`<span
         class="export-handle ${kind}"
@@ -2627,6 +3040,18 @@ export class WebcamTimelapseCard extends LitElement {
   }
 
   /**
+   * How wide the scrubber is, for spacing the ruler's labels. On the day
+   * timeline it shares its row with the transport and the clock, so it is
+   * that much narrower than the card; sized for the card, the labels
+   * overlap on a phone.
+   */
+  private get rulerWidth(): number {
+    if (!this.config?.day_timeline) return this.trackWidth;
+    const chrome = this.trackWidth + 24 < 300 ? TIME_ROW_CHROME_NARROW_PX : TIME_ROW_CHROME_PX;
+    return Math.max(80, this.trackWidth - chrome);
+  }
+
+  /**
    * Day and time ticks for the current window, recomputed only when an
    * input actually changes.
    *
@@ -2634,22 +3059,23 @@ export class WebcamTimelapseCard extends LitElement {
    * change — and this runs inside render(), which fires on every frame
    * swap. At one-minute capture that is a fortnight of slots scanned
    * fifteen times a second during 8x playback, for a result that changes
-   * only when the archive grows or the card is resized.
+   * only when the archive grows, the card is resized or, on the day
+   * timeline, the playhead moves to another day.
    */
-  private rulerFor(): { days: DayTick[]; times: TimeTick[] } {
+  private rulerFor(view: FrameIndex): { days: DayTick[]; times: TimeTick[] } {
     const key = [
-      this.index.t0,
-      this.index.count,
-      this.index.step,
-      Math.round(this.trackWidth),
+      view.t0,
+      view.count,
+      view.step,
+      Math.round(this.rulerWidth),
       this.timeZone,
       this.language,
     ].join("|");
     if (this.rulerCache?.key !== key) {
       this.rulerCache = {
         key,
-        days: dayTicks(this.index, this.timeZone, this.language, this.trackWidth),
-        times: timeTicks(this.index, this.timeZone, this.language, this.trackWidth),
+        days: dayTicks(view, this.timeZone, this.language, this.rulerWidth),
+        times: timeTicks(view, this.timeZone, this.language, this.rulerWidth),
       };
     }
     return this.rulerCache;

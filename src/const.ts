@@ -6,7 +6,7 @@
  * CARD_VERSION to that manifest, and tests/test_versions.py enforces the
  * remaining pair. Bump both in the same commit.
  */
-export const CARD_VERSION = "1.1.1";
+export const CARD_VERSION = "1.2.0";
 
 /** Custom element tag, and the `type:` users put in their card config. */
 export const CARD_TAG = "webcam-timelapse-card";

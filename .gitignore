@@ -150,9 +150,11 @@ config/
 # ───────────────────────────────────────────────────────────────────
 # Personal dev tooling — push/sync scripts targeting a dev box, scratch
 # Each contributor wires these up locally; nothing under scripts/ is
-# shared via git.
+# shared via git except the build plugin vite.config.ts imports.
 # ───────────────────────────────────────────────────────────────────
-scripts/
+scripts/*
+!scripts/strip-css-comments.mjs
+!scripts/strip-css-comments.d.mts
 dev-push.sh
 dev/
 test/

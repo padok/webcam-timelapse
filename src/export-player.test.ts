@@ -93,7 +93,14 @@ const root = (el: Card): ShadowRoot => el.shadowRoot!;
 async function finishedExport(): Promise<Card> {
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:frame");
   const el = document.createElement(CARD_TAG) as Card;
-  el.setConfig({ type: `custom:${CARD_TAG}`, camera_entity: "camera.garden", autoplay: false });
+  // The archive timeline, whose export toggle sits in the picture's pill;
+  // the day timeline's is in its day row (card-day.test.ts).
+  el.setConfig({
+    type: `custom:${CARD_TAG}`,
+    camera_entity: "camera.garden",
+    autoplay: false,
+    day_timeline: false,
+  });
   el.hass = hass();
   document.body.appendChild(el);
   await vi.waitFor(() => expect(root(el).querySelector(".controls")).not.toBeNull());

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Self
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -27,6 +28,9 @@ from custom_components.webcam_timelapse.config_flow import (
     validate_url,
 )
 from custom_components.webcam_timelapse.const import (
+    CONF_ACTIVE_END,
+    CONF_ACTIVE_HOURS,
+    CONF_ACTIVE_START,
     CONF_CAPTURE_INTERVAL,
     CONF_CAPTURE_LIGHTS,
     CONF_FRAMES_PATH,
@@ -102,12 +106,19 @@ def user_input(**overrides: Any) -> dict[str, Any]:
         CONF_LIGHTS_WINDOW_END: "06:00:00",
     }
     lighting.update(overrides.pop("lighting", {}))
+    schedule: dict[str, Any] = {
+        CONF_ACTIVE_HOURS: False,
+        CONF_ACTIVE_START: "06:00:00",
+        CONF_ACTIVE_END: "22:00:00",
+    }
+    schedule.update(overrides.pop("schedule", {}))
     return {
         CONF_NAME: "Kleine Erlauf",
         CONF_URL: URL,
         CONF_CAPTURE_INTERVAL: "10",
         CONF_RETENTION_DAYS: 14,
         "advanced": advanced,
+        "schedule": schedule,
         "lighting": lighting,
         **overrides,
     }
@@ -330,6 +341,55 @@ async def test_user_flow_without_lights_stores_the_defaults(
     assert result["data"][CONF_LIGHTS_WINDOW_END] == "06:00:00"
 
 
+async def test_another_cameras_storage_folder_is_refused(
+    hass: HomeAssistant, mock_probe: AsyncMock, tmp_path: Path
+) -> None:
+    """Two cameras in one folder overwrite each other's frames."""
+    taken = str(tmp_path / "frames")
+    make_entry(unique_id="other", **{CONF_FRAMES_PATH: taken}).add_to_hass(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input(advanced={CONF_FRAMES_PATH: taken})
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "frames_path_shared"}
+
+
+async def test_a_camera_keeps_its_own_storage_folder_in_options(
+    hass: HomeAssistant, mock_probe: AsyncMock, tmp_path: Path
+) -> None:
+    own = str(tmp_path / "frames")
+    entry = make_entry(**{CONF_URL: URL, CONF_FRAMES_PATH: own})
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], options_input(advanced={CONF_FRAMES_PATH: own})
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_a_storage_folder_inside_www_is_refused(
+    hass: HomeAssistant, mock_probe: AsyncMock
+) -> None:
+    """www is served without login at /local/: frames there would be public."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        user_input(advanced={CONF_FRAMES_PATH: hass.config.path("www", "webcam")}),
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "frames_path_public"}
+
+
 async def test_a_window_that_starts_when_it_ends_is_refused(
     hass: HomeAssistant, mock_probe: AsyncMock
 ) -> None:
@@ -349,6 +409,50 @@ async def test_a_window_that_starts_when_it_ends_is_refused(
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "invalid_light_window"}
+
+
+async def test_active_hours_are_stored(
+    hass: HomeAssistant, mock_probe: AsyncMock
+) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        user_input(
+            schedule={
+                CONF_ACTIVE_HOURS: True,
+                CONF_ACTIVE_START: "07:00:00",
+                CONF_ACTIVE_END: "19:30:00",
+            }
+        ),
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_ACTIVE_HOURS] is True
+    assert result["data"][CONF_ACTIVE_START] == "07:00:00"
+    assert result["data"][CONF_ACTIVE_END] == "19:30:00"
+
+
+async def test_active_hours_that_start_when_they_end_are_refused(
+    hass: HomeAssistant, mock_probe: AsyncMock
+) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        user_input(
+            schedule={
+                CONF_ACTIVE_HOURS: True,
+                CONF_ACTIVE_START: "08:00:00",
+                CONF_ACTIVE_END: "08:00",
+            }
+        ),
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_active_window"}
 
 
 async def test_an_empty_window_only_matters_when_it_is_used(

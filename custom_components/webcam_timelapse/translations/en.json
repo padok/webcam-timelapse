@@ -8,12 +8,14 @@
           "name": "Name",
           "url": "Image URL",
           "capture_interval": "Capture every",
-          "retention_days": "Keep frames for"
+          "retention_days": "Keep frames for",
+          "max_size_gb": "Maximum archive size"
         },
         "data_description": {
           "url": "The direct link to the image itself, not the page it sits on. It usually ends in .jpg or .png.",
           "capture_interval": "How often to save a frame. Shorter intervals use more disk and put more load on the camera's server.",
-          "retention_days": "Older frames are deleted automatically. At 10 minutes and 1024 px, one day is roughly 10 MB."
+          "retention_days": "Older frames are deleted automatically. 0 keeps them until Maximum archive size or the disk space rule removes the oldest. At 10 minutes and 1024 px, one day is roughly 10 MB.",
+          "max_size_gb": "The oldest frames are deleted once the archive is larger than this, even before they are as old as Keep frames for. 0 means no limit."
         },
         "sections": {
           "advanced": {
@@ -31,8 +33,21 @@
               "max_width": "Frames are scaled down to this width. Images already narrower are left alone.",
               "quality": "Higher keeps more detail and uses more disk.",
               "live_refresh": "How often the camera entity fetches a fresh image. Set to 0 to only ever show the last captured frame.",
-              "frames_path": "Leave empty to store frames inside Home Assistant's config folder, where backups skip them.",
+              "frames_path": "Leave empty to store frames inside Home Assistant's config folder, where backups skip them. Otherwise give each camera an empty folder of its own, and not inside www: Home Assistant serves that folder without login.",
               "username": "Only needed if the camera is behind HTTP basic authentication."
+            }
+          },
+          "schedule": {
+            "name": "Active hours",
+            "data": {
+              "active_hours": "Only capture during active hours",
+              "active_start": "From",
+              "active_end": "To"
+            },
+            "data_description": {
+              "active_hours": "Leave it off to capture around the clock. Turn it on for a camera that shows nothing at night: no dark frames, less disk.",
+              "active_start": "A window across midnight, such as 22:00 to 06:00, works.",
+              "active_end": "From this time on no frames are saved until the next start."
             }
           },
           "lighting": {
@@ -61,7 +76,8 @@
           "name": "Name",
           "url": "Image URL",
           "capture_interval": "Capture every",
-          "retention_days": "Keep frames for"
+          "retention_days": "Keep frames for",
+          "max_size_gb": "Maximum archive size"
         },
         "sections": {
           "advanced": {
@@ -74,6 +90,19 @@
               "verify_ssl": "Verify SSL certificate",
               "username": "Username",
               "password": "Password"
+            }
+          },
+          "schedule": {
+            "name": "Active hours",
+            "data": {
+              "active_hours": "Only capture during active hours",
+              "active_start": "From",
+              "active_end": "To"
+            },
+            "data_description": {
+              "active_hours": "Leave it off to capture around the clock. Turn it on for a camera that shows nothing at night: no dark frames, less disk.",
+              "active_start": "A window across midnight, such as 22:00 to 06:00, works.",
+              "active_end": "From this time on no frames are saved until the next start."
             }
           },
           "lighting": {
@@ -93,6 +122,9 @@
               "lights_window_end": "From this time on the lights are no longer used."
             }
           }
+        },
+        "data_description": {
+          "max_size_gb": "The oldest frames are deleted once the archive is larger than this, even before they are as old as Keep frames for. 0 means no limit."
         }
       },
       "reauth_confirm": {
@@ -113,7 +145,10 @@
       "not_an_image": "That URL returned a page, not an image. Use the direct link to the image file.",
       "timeout": "The camera did not respond in time.",
       "invalid_light": "Only lights and switches can be used as capture lights.",
-      "invalid_light_window": "The time window has to start and end at different times."
+      "invalid_light_window": "The time window has to start and end at different times.",
+      "invalid_active_window": "The active hours start and end at the same time.",
+      "frames_path_public": "That folder is inside www, which Home Assistant serves without login at /local/. Choose a folder outside www.",
+      "frames_path_shared": "Another camera already stores its frames in that folder. Give each camera a folder of its own."
     },
     "abort": {
       "already_configured": "This image URL is already set up.",
@@ -129,10 +164,12 @@
         "data": {
           "name": "Name",
           "capture_interval": "Capture every",
-          "retention_days": "Keep frames for"
+          "retention_days": "Keep frames for",
+          "max_size_gb": "Maximum archive size"
         },
         "data_description": {
-          "retention_days": "Lowering this deletes older frames on the next capture. They cannot be recovered."
+          "retention_days": "Lowering this deletes older frames on the next capture. They cannot be recovered. 0 means no age limit.",
+          "max_size_gb": "The oldest frames are deleted once the archive is larger than this, even before they are as old as Keep frames for. 0 means no limit."
         },
         "sections": {
           "advanced": {
@@ -142,6 +179,19 @@
               "quality": "Image quality",
               "live_refresh": "Live view refresh",
               "frames_path": "Storage folder"
+            }
+          },
+          "schedule": {
+            "name": "Active hours",
+            "data": {
+              "active_hours": "Only capture during active hours",
+              "active_start": "From",
+              "active_end": "To"
+            },
+            "data_description": {
+              "active_hours": "Leave it off to capture around the clock. Turn it on for a camera that shows nothing at night: no dark frames, less disk.",
+              "active_start": "A window across midnight, such as 22:00 to 06:00, works.",
+              "active_end": "From this time on no frames are saved until the next start."
             }
           },
           "lighting": {
@@ -160,6 +210,20 @@
               "lights_window_start": "Only used with “Only within a time window”. A window across midnight, such as 20:00 to 06:00, works.",
               "lights_window_end": "From this time on the lights are no longer used."
             }
+          },
+          "disk_space": {
+            "name": "Disk space (all cameras)",
+            "description": "One rule for every camera, whichever camera you change it from.",
+            "data": {
+              "min_free_percent": "Keep free on the disk",
+              "total_cap_gb": "All archives together at most",
+              "low_disk_action": "When a limit is reached"
+            },
+            "data_description": {
+              "min_free_percent": "Checked every 15 minutes on the disk holding the frames. 0 turns it off.",
+              "total_cap_gb": "The size of every camera's archive together. 0 means no limit.",
+              "low_disk_action": "Deleting removes whole days, oldest first, from every camera; today is never deleted. Stopping keeps every frame and saves no new ones until there is room again."
+            }
           }
         }
       }
@@ -173,7 +237,10 @@
       "not_an_image": "That URL returned a page, not an image. Use the direct link to the image file.",
       "timeout": "The camera did not respond in time.",
       "invalid_light": "Only lights and switches can be used as capture lights.",
-      "invalid_light_window": "The time window has to start and end at different times."
+      "invalid_light_window": "The time window has to start and end at different times.",
+      "invalid_active_window": "The active hours start and end at the same time.",
+      "frames_path_public": "That folder is inside www, which Home Assistant serves without login at /local/. Choose a folder outside www.",
+      "frames_path_shared": "Another camera already stores its frames in that folder. Give each camera a folder of its own."
     }
   },
   "selector": {
@@ -223,6 +290,12 @@
         "portrait": "Portrait 9:16",
         "square": "Square 1:1"
       }
+    },
+    "low_disk_action": {
+      "options": {
+        "delete_oldest": "Delete the oldest day",
+        "stop_capture": "Stop capturing"
+      }
     }
   },
   "entity": {
@@ -240,6 +313,9 @@
       },
       "storage_used": {
         "name": "Storage used"
+      },
+      "disk_free": {
+        "name": "Disk free"
       }
     },
     "binary_sensor": {
@@ -413,12 +489,34 @@
     },
     "export_failed": {
       "message": "The video export failed: {error}"
+    },
+    "frames_path_shared": {
+      "message": "This camera's storage folder {path} is already used by {other}. Two cameras in one folder overwrite each other's frames, so this one isn't started. Choose a folder of its own in the camera's options."
     }
   },
   "issues": {
     "camera_offline": {
       "title": "{entry_title} has stopped sending new images",
       "description": "The last {ticks} captures returned exactly the same image, which usually means the camera, or the software feeding it, has stopped. Frames are not being saved until it recovers, so the timelapse will show a gap for this period.\n\nCheck that the camera is powered on and that its image URL still opens in a browser."
+    },
+    "frames_public": {
+      "title": "{entry_title}: frames are public",
+      "description": "The storage folder {path} is inside www, which Home Assistant serves without login at /local/. Anyone who can reach Home Assistant can open these frames, and their names are easy to guess. Choose a folder outside www in the camera's options, then move or delete the frames left in {path}."
+    },
+    "low_disk_stopped": {
+      "title": "Webcam captures are stopped: low disk space",
+      "description": "No camera is saving new frames. The disk is fuller than your disk space rule allows, or the archives have reached their size cap. Free some space, or change the rule under Disk space in any camera's options. Captures resume on their own."
+    },
+    "low_disk_pruned": {
+      "title": "Old webcam frames were deleted to free disk space",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Old webcam frames were deleted to free disk space",
+            "description": "The disk space rule deleted the frames of {days} ({freed_mb} MB). To keep more footage, change the rule under Disk space in any camera's options."
+          }
+        }
+      }
     }
   }
 }

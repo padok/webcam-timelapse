@@ -19,7 +19,7 @@
  */
 
 /** A stretch of time with the sun below the horizon. Epoch ms. */
-export interface NightSpan {
+interface NightSpan {
   from: number;
   to: number;
 }

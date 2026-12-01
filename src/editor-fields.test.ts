@@ -83,10 +83,18 @@ describe("group summaries", () => {
     );
     expect(groupSummary("graphs", config(), t)).toBe(`graph_window(${DEFAULTS.graph_hours})`);
     expect(groupSummary("graphs", config({ show_graph: false }), t)).toBe("hidden");
-    expect(groupSummary("timeline", config(), t)).toBe("day_marks");
-    expect(groupSummary("timeline", config({ show_dayticks: false }), t)).toBe("no_marks");
+    expect(groupSummary("timeline", config(), t)).toBe("one_day · day_marks");
+    expect(groupSummary("timeline", config({ show_dayticks: false }), t)).toBe(
+      "one_day · no_marks",
+    );
+    expect(groupSummary("timeline", config({ day_timeline: false }), t)).toBe(
+      "whole_archive · day_marks",
+    );
     expect(groupSummary("playback", config({ autoplay: true }), t)).toBe(
-      `${DEFAULTS.speed}x · autoplay · export_on`,
+      `${DEFAULTS.speed}x · autoplay · loops · export_on`,
+    );
+    expect(groupSummary("playback", config({ loop: false }), t)).toBe(
+      `${DEFAULTS.speed}x · export_on`,
     );
   });
 
