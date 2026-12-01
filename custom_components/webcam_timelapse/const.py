@@ -155,7 +155,8 @@ CAPTURE_SECOND_MAX: Final = 29
 
 ALLOWED_MAX_WIDTHS: Final[tuple[int, ...]] = (0, 640, 800, 1024, 1280, 1600, 1920)
 
-MIN_RETENTION_DAYS: Final = 1
+# 0 = no age limit: frames stay until the size cap or the low-disk rule removes them.
+MIN_RETENTION_DAYS: Final = 0
 MAX_RETENTION_DAYS: Final = 365
 MIN_QUALITY: Final = 40
 MAX_QUALITY: Final = 95

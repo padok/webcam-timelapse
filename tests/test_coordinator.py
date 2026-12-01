@@ -355,6 +355,25 @@ async def test_prune_drops_frames_past_the_retention_window(
     assert coordinator.data["oldest_slot"] == keep
 
 
+async def test_retention_zero_keeps_frames_of_any_age(
+    hass: HomeAssistant, mock_fetch: AsyncMock
+) -> None:
+    """0 days is no age limit: only the size cap or the low-disk rule prunes."""
+    entry = make_entry(**{CONF_RETENTION_DAYS: 0})
+    assert await setup_entry(hass, entry)
+    coordinator = entry.runtime_data
+
+    now_slot = frame_store.slot_for(dt_util.utcnow().timestamp(), coordinator.step)
+    ancient = now_slot - 800 * 86400
+    for slot in (ancient, now_slot):
+        frame_store.write_frame(coordinator.frames_dir, slot, b"x")
+
+    await coordinator.async_refresh()
+
+    assert frame_store.scan_slots(coordinator.frames_dir)[0] == ancient
+    assert coordinator.data["oldest_slot"] == ancient
+
+
 async def test_index_reports_gaps_after_an_outage(
     hass: HomeAssistant, mock_fetch: AsyncMock
 ) -> None:

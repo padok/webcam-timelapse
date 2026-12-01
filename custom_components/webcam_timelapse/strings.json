@@ -14,7 +14,7 @@
         "data_description": {
           "url": "The direct link to the image itself, not the page it sits on. It usually ends in .jpg or .png.",
           "capture_interval": "How often to save a frame. Shorter intervals use more disk and put more load on the camera's server.",
-          "retention_days": "Older frames are deleted automatically. At 10 minutes and 1024 px, one day is roughly 10 MB.",
+          "retention_days": "Older frames are deleted automatically. 0 keeps them until Maximum archive size or the disk space rule removes the oldest. At 10 minutes and 1024 px, one day is roughly 10 MB.",
           "max_size_gb": "The oldest frames are deleted once the archive is larger than this, even before they are as old as Keep frames for. 0 means no limit."
         },
         "sections": {
@@ -139,7 +139,7 @@
           "max_size_gb": "Maximum archive size"
         },
         "data_description": {
-          "retention_days": "Lowering this deletes older frames on the next capture. They cannot be recovered.",
+          "retention_days": "Lowering this deletes older frames on the next capture. They cannot be recovered. 0 means no age limit.",
           "max_size_gb": "The oldest frames are deleted once the archive is larger than this, even before they are as old as Keep frames for. 0 means no limit."
         },
         "sections": {

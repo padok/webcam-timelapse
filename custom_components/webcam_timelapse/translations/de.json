@@ -14,7 +14,7 @@
         "data_description": {
           "url": "Der direkte Link zum Bild selbst, nicht zur Seite, auf der es eingebettet ist. Endet meist auf .jpg oder .png.",
           "capture_interval": "Wie oft ein Bild gespeichert wird. Kürzere Abstände brauchen mehr Speicher und belasten den Server der Kamera stärker.",
-          "retention_days": "Ältere Bilder werden automatisch gelöscht. Bei 10 Minuten und 1024 px sind das rund 10 MB pro Tag.",
+          "retention_days": "Ältere Bilder werden automatisch gelöscht. 0 behält sie, bis die maximale Archivgröße oder die Speicherplatz-Regel die ältesten entfernt. Bei 10 Minuten und 1024 px sind das rund 10 MB pro Tag.",
           "max_size_gb": "Die ältesten Bilder werden gelöscht, sobald das Archiv größer ist, auch bevor sie so alt sind wie bei Bilder behalten. 0 bedeutet keine Grenze."
         },
         "sections": {
@@ -139,7 +139,7 @@
           "max_size_gb": "Maximale Archivgröße"
         },
         "data_description": {
-          "retention_days": "Ein niedrigerer Wert löscht ältere Bilder bei der nächsten Aufnahme. Sie lassen sich nicht wiederherstellen.",
+          "retention_days": "Ein niedrigerer Wert löscht ältere Bilder bei der nächsten Aufnahme. Sie lassen sich nicht wiederherstellen. 0 bedeutet keine Altersgrenze.",
           "max_size_gb": "Die ältesten Bilder werden gelöscht, sobald das Archiv größer ist, auch bevor sie so alt sind wie bei Bilder behalten. 0 bedeutet keine Grenze."
         },
         "sections": {

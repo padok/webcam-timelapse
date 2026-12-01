@@ -452,7 +452,7 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         def _work() -> dict[str, Any]:
             slots = frame_store.scan_slots(self.frames_dir)
-            if slots:
+            if slots and self.retention_days > 0:
                 cutoff = slots[-1] - self.retention_days * 86400
                 removed = frame_store.prune(self.frames_dir, slots, cutoff)
                 if removed:
