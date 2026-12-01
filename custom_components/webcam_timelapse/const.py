@@ -89,6 +89,8 @@ CONF_LIGHTS_WINDOW_END: Final = "lights_window_end"
 CONF_ACTIVE_HOURS: Final = "active_hours"
 CONF_ACTIVE_START: Final = "active_start"
 CONF_ACTIVE_END: Final = "active_end"
+# Active hours from sunrise to sunset instead of the two times above.
+CONF_ACTIVE_SUN: Final = "active_sun"
 # Read, never written: the on/off switch that `lights_mode` replaced. An
 # entry saved before the mode existed still carries it, and "night" is what
 # it meant.

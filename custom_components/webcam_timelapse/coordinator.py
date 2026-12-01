@@ -54,7 +54,7 @@ from .disk_guard import disk_usage, get_guard
 from .disk_policy import gb_to_bytes, prune_to_size
 from .encode import ImageDecodeError, encode_webp, measure_luma
 from .lights import CaptureLights, lights_mode, lights_window
-from .schedule import active_window, is_active
+from .schedule import active_hours, is_active
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -140,7 +140,7 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         self.frames_dir: Path = entry_frames_dir(hass, entry.entry_id, config)
 
-        self.active_window = active_window(config)
+        self.active_hours = active_hours(config)
 
         self.step: int = self.interval_minutes * 60
         self.capture_second: int = capture_second_for(entry.entry_id)
@@ -262,7 +262,7 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Outside the active hours the slot is simply left empty. Not a
         # pause: the camera stays online, and the grid keeps its phase so
         # the first frame of the morning lands on the usual boundary.
-        if not is_active(self.active_window, now):
+        if not is_active(self.hass, self.active_hours, now):
             return
         # The disk-space rule is holding captures (stop_capture): the slot
         # stays empty until there is room again.

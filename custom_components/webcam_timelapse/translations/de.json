@@ -41,13 +41,15 @@
             "name": "Aktive Zeiten",
             "data": {
               "active_hours": "Nur zu aktiven Zeiten aufnehmen",
+              "active_sun": "Sonnenaufgang bis Sonnenuntergang",
               "active_start": "Von",
               "active_end": "Bis"
             },
             "data_description": {
               "active_hours": "Aus lassen, um rund um die Uhr aufzunehmen. Einschalten für eine Kamera, die nachts nichts zeigt: keine dunklen Bilder, weniger Speicher.",
-              "active_start": "Ein Zeitraum über Mitternacht, etwa 22:00 bis 06:00, funktioniert.",
-              "active_end": "Ab dieser Uhrzeit werden bis zum nächsten Beginn keine Bilder gespeichert."
+              "active_sun": "Nimmt auf, solange am Standort deines Zuhauses die Sonne über dem Horizont steht. So wandert das Fenster mit den Jahreszeiten; Von und Bis werden ignoriert.",
+              "active_start": "Wird bei „Sonnenaufgang bis Sonnenuntergang“ ignoriert. Ein Zeitraum über Mitternacht, etwa 22:00 bis 06:00, funktioniert.",
+              "active_end": "Wird bei „Sonnenaufgang bis Sonnenuntergang“ ignoriert. Ab dieser Uhrzeit werden bis zum nächsten Beginn keine Bilder gespeichert."
             }
           },
           "lighting": {
@@ -96,13 +98,15 @@
             "name": "Aktive Zeiten",
             "data": {
               "active_hours": "Nur zu aktiven Zeiten aufnehmen",
+              "active_sun": "Sonnenaufgang bis Sonnenuntergang",
               "active_start": "Von",
               "active_end": "Bis"
             },
             "data_description": {
               "active_hours": "Aus lassen, um rund um die Uhr aufzunehmen. Einschalten für eine Kamera, die nachts nichts zeigt: keine dunklen Bilder, weniger Speicher.",
-              "active_start": "Ein Zeitraum über Mitternacht, etwa 22:00 bis 06:00, funktioniert.",
-              "active_end": "Ab dieser Uhrzeit werden bis zum nächsten Beginn keine Bilder gespeichert."
+              "active_sun": "Nimmt auf, solange am Standort deines Zuhauses die Sonne über dem Horizont steht. So wandert das Fenster mit den Jahreszeiten; Von und Bis werden ignoriert.",
+              "active_start": "Wird bei „Sonnenaufgang bis Sonnenuntergang“ ignoriert. Ein Zeitraum über Mitternacht, etwa 22:00 bis 06:00, funktioniert.",
+              "active_end": "Wird bei „Sonnenaufgang bis Sonnenuntergang“ ignoriert. Ab dieser Uhrzeit werden bis zum nächsten Beginn keine Bilder gespeichert."
             }
           },
           "lighting": {
@@ -185,13 +189,15 @@
             "name": "Aktive Zeiten",
             "data": {
               "active_hours": "Nur zu aktiven Zeiten aufnehmen",
+              "active_sun": "Sonnenaufgang bis Sonnenuntergang",
               "active_start": "Von",
               "active_end": "Bis"
             },
             "data_description": {
               "active_hours": "Aus lassen, um rund um die Uhr aufzunehmen. Einschalten für eine Kamera, die nachts nichts zeigt: keine dunklen Bilder, weniger Speicher.",
-              "active_start": "Ein Zeitraum über Mitternacht, etwa 22:00 bis 06:00, funktioniert.",
-              "active_end": "Ab dieser Uhrzeit werden bis zum nächsten Beginn keine Bilder gespeichert."
+              "active_sun": "Nimmt auf, solange am Standort deines Zuhauses die Sonne über dem Horizont steht. So wandert das Fenster mit den Jahreszeiten; Von und Bis werden ignoriert.",
+              "active_start": "Wird bei „Sonnenaufgang bis Sonnenuntergang“ ignoriert. Ein Zeitraum über Mitternacht, etwa 22:00 bis 06:00, funktioniert.",
+              "active_end": "Wird bei „Sonnenaufgang bis Sonnenuntergang“ ignoriert. Ab dieser Uhrzeit werden bis zum nächsten Beginn keine Bilder gespeichert."
             }
           },
           "lighting": {

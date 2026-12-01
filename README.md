@@ -72,8 +72,9 @@ Add as many cameras as you like. Each one is its own entry with its own archive.
 | Storage folder | *(automatic)* | Leave empty unless you want frames somewhere else. Then give each camera an empty folder of its own, not inside `www` (served without login): the setup refuses both a shared folder and one in `www` |
 | Verify SSL certificate | on | Turn off only for a camera with a self-signed certificate |
 | Username / Password | — | For a camera behind HTTP basic authentication |
-| Only capture during active hours | off | Capture only between the two times below |
-| From / To | 06:00 / 22:00 | The active hours. They may cross midnight |
+| Only capture during active hours | off | Capture only between the two times below, or from sunrise to sunset |
+| Sunrise to sunset | off | Follow the sun at your home's location instead of the two times |
+| From / To | 06:00 / 22:00 | The active hours. They may cross midnight. Ignored with *Sunrise to sunset* on |
 | Lights to switch on | — | Lights and switches to turn on for each capture |
 | Wait before capturing | 3 s | How long the lights are on before the frame is fetched. 0 to 30 s |
 | When to use them | At every capture | Every capture, only at night (sunset to sunrise), or only within a time window |
@@ -90,6 +91,8 @@ Select **Configure** on the camera's entry to change any field from the *Setup* 
 ### Active hours
 
 A camera that shows nothing at night, such as a ski slope or a shop front, fills half its archive with black frames. Turn on **Only capture during active hours** and set the two times: outside them no frame is saved, so the night costs no disk and playback doesn't drag through it.
+
+Turn on **Sunrise to sunset** as well, and the camera captures while the sun is up at your home's location instead. The window then moves with the seasons by itself, and the two times are ignored. Home Assistant's form can't grey them out, so they stay visible.
 
 - **The times are your home's clock time**, so they follow daylight saving time. A window across midnight, such as 22:00 to 06:00, works.
 - **It isn't a pause.** The camera stays online and its live view keeps updating; only the scheduled captures outside the window are skipped. `capture_now` still captures at any time.

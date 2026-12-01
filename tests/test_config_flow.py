@@ -31,6 +31,7 @@ from custom_components.webcam_timelapse.const import (
     CONF_ACTIVE_END,
     CONF_ACTIVE_HOURS,
     CONF_ACTIVE_START,
+    CONF_ACTIVE_SUN,
     CONF_CAPTURE_INTERVAL,
     CONF_CAPTURE_LIGHTS,
     CONF_FRAMES_PATH,
@@ -432,6 +433,29 @@ async def test_active_hours_are_stored(
     assert result["data"][CONF_ACTIVE_HOURS] is True
     assert result["data"][CONF_ACTIVE_START] == "07:00:00"
     assert result["data"][CONF_ACTIVE_END] == "19:30:00"
+
+
+async def test_sunrise_to_sunset_is_stored_and_ignores_the_times(
+    hass: HomeAssistant, mock_probe: AsyncMock
+) -> None:
+    """With the sun in charge, two equal times are not an error."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        user_input(
+            schedule={
+                CONF_ACTIVE_HOURS: True,
+                CONF_ACTIVE_SUN: True,
+                CONF_ACTIVE_START: "08:00:00",
+                CONF_ACTIVE_END: "08:00:00",
+            }
+        ),
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_ACTIVE_SUN] is True
 
 
 async def test_active_hours_that_start_when_they_end_are_refused(

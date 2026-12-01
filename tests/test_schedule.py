@@ -13,23 +13,25 @@ from custom_components.webcam_timelapse.const import (
     CONF_ACTIVE_END,
     CONF_ACTIVE_HOURS,
     CONF_ACTIVE_START,
+    CONF_ACTIVE_SUN,
 )
-from custom_components.webcam_timelapse.schedule import active_window, is_active
+from custom_components.webcam_timelapse.schedule import SUN, active_hours, is_active
 
 from .conftest import make_entry, setup_entry
 from .test_coordinator import BASE, fire_tick
 
 
-def test_off_means_always() -> None:
-    assert active_window({}) is None
+async def test_off_means_always(hass: HomeAssistant) -> None:
+    assert active_hours({}) is None
     assert (
-        active_window({CONF_ACTIVE_HOURS: False, CONF_ACTIVE_START: "08:00:00"}) is None
+        active_hours({CONF_ACTIVE_HOURS: False, CONF_ACTIVE_START: "08:00:00"}) is None
     )
-    assert is_active(None, BASE)
+    assert active_hours({CONF_ACTIVE_HOURS: False, CONF_ACTIVE_SUN: True}) is None
+    assert is_active(hass, None, BASE)
 
 
 def test_reads_the_stored_clock_times() -> None:
-    assert active_window(
+    assert active_hours(
         {
             CONF_ACTIVE_HOURS: True,
             CONF_ACTIVE_START: "07:30:00",
@@ -39,7 +41,7 @@ def test_reads_the_stored_clock_times() -> None:
 
 
 def test_falls_back_to_the_defaults_for_an_unreadable_time() -> None:
-    assert active_window(
+    assert active_hours(
         {CONF_ACTIVE_HOURS: True, CONF_ACTIVE_START: "", CONF_ACTIVE_END: "noon"}
     ) == (dt.time(6, 0), dt.time(22, 0))
 
@@ -60,15 +62,15 @@ async def test_judges_the_tick_by_the_home_clock(
     await hass.config.async_set_time_zone("Europe/Vienna")
     window = (dt.time(6, 0), dt.time(22, 0))
     local = dt.datetime(2026, 8, 1, *clock, tzinfo=dt.UTC) - dt.timedelta(hours=2)
-    assert is_active(window, local) is expected
+    assert is_active(hass, window, local) is expected
 
 
 async def test_a_window_across_midnight(hass: HomeAssistant) -> None:
     await hass.config.async_set_time_zone("UTC")
     window = (dt.time(22, 0), dt.time(6, 0))
-    assert is_active(window, dt.datetime(2026, 8, 1, 23, 0, tzinfo=dt.UTC))
-    assert is_active(window, dt.datetime(2026, 8, 1, 5, 50, tzinfo=dt.UTC))
-    assert not is_active(window, dt.datetime(2026, 8, 1, 12, 0, tzinfo=dt.UTC))
+    assert is_active(hass, window, dt.datetime(2026, 8, 1, 23, 0, tzinfo=dt.UTC))
+    assert is_active(hass, window, dt.datetime(2026, 8, 1, 5, 50, tzinfo=dt.UTC))
+    assert not is_active(hass, window, dt.datetime(2026, 8, 1, 12, 0, tzinfo=dt.UTC))
 
 
 async def test_ticks_outside_the_active_hours_capture_nothing(
@@ -96,3 +98,42 @@ async def test_ticks_outside_the_active_hours_capture_nothing(
     await fire_tick(hass, freezer, 20)
     assert mock_fetch.call_count == 1
     assert coordinator.data["frame_count"] == 1
+
+
+def test_sunrise_to_sunset_replaces_the_two_times() -> None:
+    assert (
+        active_hours(
+            {
+                CONF_ACTIVE_HOURS: True,
+                CONF_ACTIVE_SUN: True,
+                CONF_ACTIVE_START: "08:00:00",
+                CONF_ACTIVE_END: "09:00:00",
+            }
+        )
+        == SUN
+    )
+
+
+async def test_follows_the_sun_at_the_home(hass: HomeAssistant) -> None:
+    # Vienna on 2026-08-01: noon local (10:00 UTC) is day, midnight is night.
+    hass.config.latitude, hass.config.longitude, hass.config.elevation = 48.21, 16.37, 0
+    assert is_active(hass, SUN, dt.datetime(2026, 8, 1, 10, 0, tzinfo=dt.UTC))
+    assert not is_active(hass, SUN, dt.datetime(2026, 8, 1, 22, 0, tzinfo=dt.UTC))
+
+
+async def test_ticks_at_night_capture_nothing_with_sunrise_to_sunset(
+    hass: HomeAssistant, mock_fetch: AsyncMock, freezer: FrozenDateTimeFactory
+) -> None:
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to(BASE)
+    # On the 180th meridian 12:00 UTC is local midnight; on the 0th, noon.
+    hass.config.latitude, hass.config.longitude, hass.config.elevation = 0, 180, 0
+    entry = make_entry(**{CONF_ACTIVE_HOURS: True, CONF_ACTIVE_SUN: True})
+    assert await setup_entry(hass, entry)
+
+    await fire_tick(hass, freezer, 10)
+    mock_fetch.assert_not_called()
+
+    hass.config.longitude = 0
+    await fire_tick(hass, freezer, 20)
+    assert mock_fetch.call_count == 1

@@ -51,6 +51,7 @@ from .const import (
     CONF_ACTIVE_END,
     CONF_ACTIVE_HOURS,
     CONF_ACTIVE_START,
+    CONF_ACTIVE_SUN,
     CONF_CAPTURE_INTERVAL,
     CONF_CAPTURE_LIGHTS,
     CONF_FRAMES_PATH,
@@ -100,7 +101,7 @@ from .coordinator import entry_frames_dir
 from .disk_guard import get_guard
 from .frame_store import in_public_www, same_folder
 from .lights import lights_mode, lights_window
-from .schedule import active_window
+from .schedule import active_hours
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -345,6 +346,9 @@ def _build_schema(
         {
             vol.Required(CONF_ACTIVE_HOURS, default=active): BooleanSelector(),
             vol.Required(
+                CONF_ACTIVE_SUN, default=bool(defaults.get(CONF_ACTIVE_SUN, False))
+            ): BooleanSelector(),
+            vol.Required(
                 CONF_ACTIVE_START,
                 default=defaults.get(CONF_ACTIVE_START, DEFAULT_ACTIVE_START),
             ): TimeSelector(),
@@ -487,6 +491,7 @@ def _build_entry_data(flat: dict[str, Any]) -> dict[str, Any]:
             flat.get(CONF_LIGHTS_WINDOW_END) or DEFAULT_LIGHTS_WINDOW_END
         ),
         CONF_ACTIVE_HOURS: bool(flat.get(CONF_ACTIVE_HOURS, False)),
+        CONF_ACTIVE_SUN: bool(flat.get(CONF_ACTIVE_SUN, False)),
         CONF_ACTIVE_START: str(flat.get(CONF_ACTIVE_START) or DEFAULT_ACTIVE_START),
         CONF_ACTIVE_END: str(flat.get(CONF_ACTIVE_END) or DEFAULT_ACTIVE_END),
     }
@@ -536,7 +541,7 @@ async def _validate(
 
     # A window that starts and ends at the same time is either nothing or
     # everything; refuse it rather than guess.
-    if (window := active_window(flat)) is not None and window[0] == window[1]:
+    if isinstance(window := active_hours(flat), tuple) and window[0] == window[1]:
         errors["base"] = "invalid_active_window"
         return {}, errors
 
