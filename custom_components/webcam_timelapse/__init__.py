@@ -17,6 +17,7 @@ from homeassistant.helpers import issue_registry as ir
 from .card_registration import JSModuleRegistration
 from .const import CONNECTION_KEYS, DOMAIN, INTEGRATION_VERSION, STORAGE_SUBDIR
 from .coordinator import WebcamTimelapseConfigEntry, WebcamTimelapseCoordinator
+from .disk_guard import DiskGuard, get_guard
 from .export import async_forget_exporter
 from .services import async_setup_services
 from .views import async_register_frame_view
@@ -41,6 +42,11 @@ def frames_root(hass: HomeAssistant) -> Path:
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Set up the Webcam Timelapse component."""
     hass.data.setdefault(DOMAIN, {})
+
+    # The disk-space rule is one for all cameras; see disk_guard.py.
+    guard = DiskGuard(hass)
+    await guard.async_setup()
+    hass.data[DOMAIN]["disk_guard"] = guard
 
     async_register_websocket_commands(hass)
     async_setup_services(hass)
@@ -104,6 +110,8 @@ async def async_setup_entry(
     entry.async_on_unload(coordinator.async_teardown)
 
     entry.runtime_data = coordinator
+    if (guard := get_guard(hass)) is not None:
+        entry.async_on_unload(guard.async_attach(entry.entry_id))
 
     # Register the device explicitly so the Devices panel shows the camera
     # before any entity has reported state.

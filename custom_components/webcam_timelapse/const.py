@@ -61,6 +61,20 @@ USER_AGENT: Final = (
 CONNECTION_KEYS: Final = (CONF_URL, CONF_VERIFY_SSL, CONF_USERNAME, CONF_PASSWORD)
 CONF_CAPTURE_INTERVAL: Final = "capture_interval"
 CONF_RETENTION_DAYS: Final = "retention_days"
+# Per camera: an archive size cap next to the keep-days retention; 0 = none.
+CONF_MAX_SIZE_GB: Final = "max_size_gb"
+# Across all cameras (stored once, see disk_guard.py).
+CONF_MIN_FREE_PERCENT: Final = "min_free_percent"
+CONF_TOTAL_CAP_GB: Final = "total_cap_gb"
+CONF_LOW_DISK_ACTION: Final = "low_disk_action"
+LOW_DISK_DELETE: Final = "delete_oldest"
+LOW_DISK_STOP: Final = "stop_capture"
+LOW_DISK_ACTIONS: Final[tuple[str, ...]] = (LOW_DISK_DELETE, LOW_DISK_STOP)
+GUARD_KEYS: Final[tuple[str, ...]] = (
+    CONF_MIN_FREE_PERCENT,
+    CONF_TOTAL_CAP_GB,
+    CONF_LOW_DISK_ACTION,
+)
 CONF_MAX_WIDTH: Final = "max_width"
 CONF_QUALITY: Final = "quality"
 CONF_LIVE_REFRESH: Final = "live_refresh"
@@ -91,6 +105,11 @@ LIGHTS_MODES: Final[tuple[str, ...]] = (
 DEFAULT_NAME: Final = "Webcam"
 DEFAULT_CAPTURE_INTERVAL: Final = 10  # minutes
 DEFAULT_RETENTION_DAYS: Final = 14
+DEFAULT_MAX_SIZE_GB: Final = 0.0
+MAX_SIZE_GB: Final = 100_000
+DEFAULT_MIN_FREE_PERCENT: Final = 15.0
+DEFAULT_TOTAL_CAP_GB: Final = 0.0
+DEFAULT_LOW_DISK_ACTION: Final = LOW_DISK_DELETE
 DEFAULT_MAX_WIDTH: Final = 1024  # px; 0 == keep native width
 DEFAULT_QUALITY: Final = 78  # WebP quality
 DEFAULT_LIVE_REFRESH: Final = 30  # seconds; 0 == archive-only

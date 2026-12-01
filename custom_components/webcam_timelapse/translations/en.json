@@ -8,12 +8,14 @@
           "name": "Name",
           "url": "Image URL",
           "capture_interval": "Capture every",
-          "retention_days": "Keep frames for"
+          "retention_days": "Keep frames for",
+          "max_size_gb": "Maximum archive size"
         },
         "data_description": {
           "url": "The direct link to the image itself, not the page it sits on. It usually ends in .jpg or .png.",
           "capture_interval": "How often to save a frame. Shorter intervals use more disk and put more load on the camera's server.",
-          "retention_days": "Older frames are deleted automatically. At 10 minutes and 1024 px, one day is roughly 10 MB."
+          "retention_days": "Older frames are deleted automatically. At 10 minutes and 1024 px, one day is roughly 10 MB.",
+          "max_size_gb": "The oldest frames are deleted once the archive is larger than this, even before they are as old as Keep frames for. 0 means no limit."
         },
         "sections": {
           "advanced": {
@@ -61,7 +63,8 @@
           "name": "Name",
           "url": "Image URL",
           "capture_interval": "Capture every",
-          "retention_days": "Keep frames for"
+          "retention_days": "Keep frames for",
+          "max_size_gb": "Maximum archive size"
         },
         "sections": {
           "advanced": {
@@ -93,6 +96,9 @@
               "lights_window_end": "From this time on the lights are no longer used."
             }
           }
+        },
+        "data_description": {
+          "max_size_gb": "The oldest frames are deleted once the archive is larger than this, even before they are as old as Keep frames for. 0 means no limit."
         }
       },
       "reauth_confirm": {
@@ -129,10 +135,12 @@
         "data": {
           "name": "Name",
           "capture_interval": "Capture every",
-          "retention_days": "Keep frames for"
+          "retention_days": "Keep frames for",
+          "max_size_gb": "Maximum archive size"
         },
         "data_description": {
-          "retention_days": "Lowering this deletes older frames on the next capture. They cannot be recovered."
+          "retention_days": "Lowering this deletes older frames on the next capture. They cannot be recovered.",
+          "max_size_gb": "The oldest frames are deleted once the archive is larger than this, even before they are as old as Keep frames for. 0 means no limit."
         },
         "sections": {
           "advanced": {
@@ -159,6 +167,20 @@
               "lights_mode": "At night follows sunset and sunrise at your home's location, so it moves with the seasons. A time window uses the two clock times below.",
               "lights_window_start": "Only used with “Only within a time window”. A window across midnight, such as 20:00 to 06:00, works.",
               "lights_window_end": "From this time on the lights are no longer used."
+            }
+          },
+          "disk_space": {
+            "name": "Disk space (all cameras)",
+            "description": "One rule for every camera, whichever camera you change it from.",
+            "data": {
+              "min_free_percent": "Keep free on the disk",
+              "total_cap_gb": "All archives together at most",
+              "low_disk_action": "When a limit is reached"
+            },
+            "data_description": {
+              "min_free_percent": "Checked every 15 minutes on the disk holding the frames. 0 turns it off.",
+              "total_cap_gb": "The size of every camera's archive together. 0 means no limit.",
+              "low_disk_action": "Deleting removes whole days, oldest first, from every camera; today is never deleted. Stopping keeps every frame and saves no new ones until there is room again."
             }
           }
         }
@@ -223,6 +245,12 @@
         "portrait": "Portrait 9:16",
         "square": "Square 1:1"
       }
+    },
+    "low_disk_action": {
+      "options": {
+        "delete_oldest": "Delete the oldest day",
+        "stop_capture": "Stop capturing"
+      }
     }
   },
   "entity": {
@@ -240,6 +268,9 @@
       },
       "storage_used": {
         "name": "Storage used"
+      },
+      "disk_free": {
+        "name": "Disk free"
       }
     },
     "binary_sensor": {
@@ -419,6 +450,21 @@
     "camera_offline": {
       "title": "{entry_title} has stopped sending new images",
       "description": "The last {ticks} captures returned exactly the same image, which usually means the camera, or the software feeding it, has stopped. Frames are not being saved until it recovers, so the timelapse will show a gap for this period.\n\nCheck that the camera is powered on and that its image URL still opens in a browser."
+    },
+    "low_disk_stopped": {
+      "title": "Webcam captures are stopped: low disk space",
+      "description": "Less than {min_free} % of the disk is free, or the archives have reached their {cap} GB cap, so no camera saves new frames. Free some space, raise the limits, or switch the rule to deleting the oldest day in any camera's options (Disk space). Captures resume on their own."
+    },
+    "low_disk_pruned": {
+      "title": "Old webcam frames were deleted to free disk space",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Old webcam frames were deleted to free disk space",
+            "description": "To keep {min_free} % of the disk free (and the archives under their {cap} GB cap, if set), the frames of {days} ({freed_mb} MB) were deleted from every camera. Change the rule under Disk space in any camera's options."
+          }
+        }
+      }
     }
   }
 }

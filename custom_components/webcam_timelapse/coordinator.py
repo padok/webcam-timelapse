@@ -37,17 +37,21 @@ from .const import (
     CONF_FRAMES_PATH,
     CONF_HEADERS,
     CONF_LIGHT_SETTLE,
+    CONF_MAX_SIZE_GB,
     CONF_MAX_WIDTH,
     CONF_QUALITY,
     CONF_RETENTION_DAYS,
     DEFAULT_CAPTURE_INTERVAL,
     DEFAULT_LIGHT_SETTLE,
+    DEFAULT_MAX_SIZE_GB,
     DEFAULT_MAX_WIDTH,
     DEFAULT_QUALITY,
     DEFAULT_RETENTION_DAYS,
     DOMAIN,
     STORAGE_SUBDIR,
 )
+from .disk_guard import disk_usage, get_guard
+from .disk_policy import gb_to_bytes, prune_to_size
 from .encode import ImageDecodeError, encode_webp, measure_luma
 from .lights import CaptureLights, lights_mode, lights_window
 
@@ -56,6 +60,15 @@ _LOGGER = logging.getLogger(__name__)
 _ISSUE_CAMERA_OFFLINE = "camera_offline"
 
 type WebcamTimelapseConfigEntry = ConfigEntry["WebcamTimelapseCoordinator"]
+
+
+def _free_percent(path: Path) -> float | None:
+    """Free share of the disk holding ``path``, or None if unreadable."""
+    try:
+        free, total = disk_usage(path)
+    except OSError:
+        return None
+    return round(free * 100 / total, 1) if total else None
 
 
 def capture_second_for(entry_id: str) -> int:
@@ -100,6 +113,9 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self.retention_days: int = config.get(
             CONF_RETENTION_DAYS, DEFAULT_RETENTION_DAYS
+        )
+        self.max_size_gb: float = float(
+            config.get(CONF_MAX_SIZE_GB, DEFAULT_MAX_SIZE_GB) or 0
         )
         self.max_width: int = config.get(CONF_MAX_WIDTH, DEFAULT_MAX_WIDTH)
         self.quality: int = config.get(CONF_QUALITY, DEFAULT_QUALITY)
@@ -212,6 +228,10 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_tick(self, now: datetime) -> None:
         """Grid tick — request a refresh that performs a capture."""
         if self.paused:
+            return
+        # The disk-space rule is holding captures (stop_capture): the slot
+        # stays empty until there is room again.
+        if (guard := get_guard(self.hass)) is not None and guard.capture_blocked:
             return
         self._capture_pending = True
         await self.async_refresh()
@@ -439,6 +459,21 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     slots = slots[len(removed) :]
                     frame_store.compact_luma(self.frames_dir, set(slots))
 
+            # The size cap, next to the retention: whichever is reached
+            # first decides, and the oldest frames go first either way.
+            if slots and self.max_size_gb > 0:
+                sized = [
+                    (slot, frame_store.frame_path(self.frames_dir, slot).stat().st_size)
+                    for slot in slots
+                ]
+                frames_bytes = sum(size for _, size in sized)
+                extra = max(0, frame_store.disk_usage(self.frames_dir) - frames_bytes)
+                doomed = prune_to_size(sized, extra, gb_to_bytes(self.max_size_gb))
+                if doomed:
+                    gone = frame_store.prune(self.frames_dir, slots, doomed[-1] + 1)
+                    slots = slots[len(gone) :]
+                    frame_store.compact_luma(self.frames_dir, set(slots))
+
             # Frames left behind by a change of capture interval. Only a
             # coarser interval strands them (600 is a multiple of 60, so
             # going finer keeps old frames addressable); they have no
@@ -468,6 +503,7 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "index": frame_store.build_index(slots, self.step),
                 "frame_count": len(slots),
                 "bytes_used": frame_store.disk_usage(self.frames_dir),
+                "disk_free_percent": _free_percent(self.frames_dir),
                 "newest_slot": slots[-1] if slots else None,
                 "oldest_slot": slots[0] if slots else None,
                 "off_grid_hidden": len(off_grid),

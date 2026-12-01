@@ -65,6 +65,7 @@ Add as many cameras as you like. Each one is its own entry with its own archive.
 | Image URL | — | The picture to fetch. `http` and `https` only |
 | Capture every | 10 min | 1, 2, 3, 5, 10, 15, 20, 30 or 60 minutes |
 | Keep frames for | 14 days | Older frames are deleted automatically. 1 to 365 days |
+| Maximum archive size | 0 (no limit) | Once the archive is larger, its oldest frames are deleted, even before they are as old as *Keep frames for* |
 | Resize to | 1024 px | Frames are scaled down to this width. Narrower images are left alone |
 | Image quality | 78 | Higher keeps more detail and uses more disk. 40 to 95 |
 | Live view refresh | 30 s | How often the camera entity fetches a fresh picture. `0` shows only the last captured frame |
@@ -95,6 +96,23 @@ A camera pointed at something that is dark half the day records half a timelapse
 - **The live view never switches a light.** Only scheduled captures and the `capture_now` action do. Lighting the room every 30 seconds for the live view would be a strobe, so at night the live view stays dark between captures.
 
 A capture is never skipped because a light failed to switch. The frame is taken anyway and the problem goes to the log.
+
+### Disk space (all cameras)
+
+The camera's **Configure** dialog has a section **Disk space (all cameras)**. It holds one rule for every camera, stored once for the integration, so it shows the same values whichever camera you open it from.
+
+| Field | Default | What it does |
+|---|---|---|
+| Keep free on the disk | 15 % | The share of the disk holding the frames that must stay free. `0` turns it off |
+| All archives together at most | 0 (no limit) | A cap on every camera's archive together, in GB |
+| When a limit is reached | Delete the oldest day | Or *Stop capturing* |
+
+- **Checked every 15 minutes** and right after you change the rule.
+- **Deleting takes whole days, oldest first, from every camera at once**, until the limits hold again. Today's frames are never deleted. A Repairs notice says which days went; acknowledge it to close it.
+- **Stopping keeps every frame** and saves no new ones until there is room again. A Repairs issue stays up while captures are held, and captures resume on their own.
+- **Cameras on different disks are judged per disk.** A camera stored on a USB drive doesn't lose frames because the system disk is full.
+- **Each camera has a *Disk free* sensor** (diagnostic) with the free share of its disk. Its attributes carry the rule and `capture_stopped`.
+- **Only this integration's frames are ever deleted.** If the disk stays too full once every day before today is gone, something else fills it.
 
 ### Disk use
 

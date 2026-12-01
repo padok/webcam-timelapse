@@ -8,12 +8,14 @@
           "name": "Name",
           "url": "Bild-URL",
           "capture_interval": "Aufnahme alle",
-          "retention_days": "Bilder aufbewahren für"
+          "retention_days": "Bilder aufbewahren für",
+          "max_size_gb": "Maximale Archivgröße"
         },
         "data_description": {
           "url": "Der direkte Link zum Bild selbst, nicht zur Seite, auf der es eingebettet ist. Endet meist auf .jpg oder .png.",
           "capture_interval": "Wie oft ein Bild gespeichert wird. Kürzere Abstände brauchen mehr Speicher und belasten den Server der Kamera stärker.",
-          "retention_days": "Ältere Bilder werden automatisch gelöscht. Bei 10 Minuten und 1024 px sind das rund 10 MB pro Tag."
+          "retention_days": "Ältere Bilder werden automatisch gelöscht. Bei 10 Minuten und 1024 px sind das rund 10 MB pro Tag.",
+          "max_size_gb": "Die ältesten Bilder werden gelöscht, sobald das Archiv größer ist, auch bevor sie so alt sind wie bei Bilder behalten. 0 bedeutet keine Grenze."
         },
         "sections": {
           "advanced": {
@@ -61,7 +63,8 @@
           "name": "Name",
           "url": "Bild-URL",
           "capture_interval": "Aufnahme alle",
-          "retention_days": "Bilder aufbewahren für"
+          "retention_days": "Bilder aufbewahren für",
+          "max_size_gb": "Maximale Archivgröße"
         },
         "sections": {
           "advanced": {
@@ -93,6 +96,9 @@
               "lights_window_end": "Ab dieser Uhrzeit werden die Lichter nicht mehr verwendet."
             }
           }
+        },
+        "data_description": {
+          "max_size_gb": "Die ältesten Bilder werden gelöscht, sobald das Archiv größer ist, auch bevor sie so alt sind wie bei Bilder behalten. 0 bedeutet keine Grenze."
         }
       },
       "reauth_confirm": {
@@ -129,10 +135,12 @@
         "data": {
           "name": "Name",
           "capture_interval": "Aufnahme alle",
-          "retention_days": "Bilder aufbewahren für"
+          "retention_days": "Bilder aufbewahren für",
+          "max_size_gb": "Maximale Archivgröße"
         },
         "data_description": {
-          "retention_days": "Ein niedrigerer Wert löscht ältere Bilder bei der nächsten Aufnahme. Sie lassen sich nicht wiederherstellen."
+          "retention_days": "Ein niedrigerer Wert löscht ältere Bilder bei der nächsten Aufnahme. Sie lassen sich nicht wiederherstellen.",
+          "max_size_gb": "Die ältesten Bilder werden gelöscht, sobald das Archiv größer ist, auch bevor sie so alt sind wie bei Bilder behalten. 0 bedeutet keine Grenze."
         },
         "sections": {
           "advanced": {
@@ -159,6 +167,20 @@
               "lights_mode": "Nachts richtet sich nach Sonnenuntergang und Sonnenaufgang am Standort deines Zuhauses und wandert daher mit den Jahreszeiten. Ein Zeitfenster verwendet die beiden Uhrzeiten darunter.",
               "lights_window_start": "Nur bei „Nur in einem Zeitfenster“ verwendet. Ein Fenster über Mitternacht, etwa 20:00 bis 06:00, funktioniert.",
               "lights_window_end": "Ab dieser Uhrzeit werden die Lichter nicht mehr verwendet."
+            }
+          },
+          "disk_space": {
+            "name": "Speicherplatz (alle Kameras)",
+            "description": "Eine Regel für alle Kameras, egal bei welcher Kamera sie geändert wird.",
+            "data": {
+              "min_free_percent": "Auf dem Datenträger frei halten",
+              "total_cap_gb": "Alle Archive zusammen höchstens",
+              "low_disk_action": "Wenn eine Grenze erreicht ist"
+            },
+            "data_description": {
+              "min_free_percent": "Wird alle 15 Minuten auf dem Datenträger der Bilder geprüft. 0 schaltet es aus.",
+              "total_cap_gb": "Die Größe der Archive aller Kameras zusammen. 0 bedeutet keine Grenze.",
+              "low_disk_action": "Löschen entfernt ganze Tage, älteste zuerst, bei allen Kameras; heute wird nie gelöscht. Anhalten behält alle Bilder und speichert keine neuen, bis wieder Platz ist."
             }
           }
         }
@@ -223,6 +245,12 @@
         "portrait": "Hochformat 9:16",
         "square": "Quadrat 1:1"
       }
+    },
+    "low_disk_action": {
+      "options": {
+        "delete_oldest": "Ältesten Tag löschen",
+        "stop_capture": "Aufnahme anhalten"
+      }
     }
   },
   "entity": {
@@ -240,6 +268,9 @@
       },
       "storage_used": {
         "name": "Belegter Speicher"
+      },
+      "disk_free": {
+        "name": "Freier Speicher"
       }
     },
     "binary_sensor": {
@@ -419,6 +450,21 @@
     "camera_offline": {
       "title": "{entry_title} sendet keine neuen Bilder mehr",
       "description": "Die letzten {ticks} Aufnahmen haben exakt dasselbe Bild geliefert. Meist heißt das, dass die Kamera oder die Software dahinter steht. Bis sie sich erholt, werden keine Bilder gespeichert, im Zeitraffer entsteht also eine Lücke.\n\nPrüfe, ob die Kamera eingeschaltet ist und ob sich ihre Bild-URL noch im Browser öffnen lässt."
+    },
+    "low_disk_stopped": {
+      "title": "Webcam-Aufnahmen angehalten: wenig Speicherplatz",
+      "description": "Weniger als {min_free} % des Datenträgers sind frei, oder die Archive haben ihre Grenze von {cap} GB erreicht, daher speichert keine Kamera neue Bilder. Platz freigeben, die Grenzen erhöhen oder die Regel in den Optionen einer Kamera (Speicherplatz) auf Löschen des ältesten Tages stellen. Die Aufnahmen laufen danach von selbst weiter."
+    },
+    "low_disk_pruned": {
+      "title": "Alte Webcam-Bilder wurden gelöscht, um Platz zu schaffen",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Alte Webcam-Bilder wurden gelöscht, um Platz zu schaffen",
+            "description": "Um {min_free} % des Datenträgers frei zu halten (und die Archive unter ihrer Grenze von {cap} GB, falls gesetzt), wurden die Bilder von {days} ({freed_mb} MB) bei allen Kameras gelöscht. Die Regel lässt sich unter Speicherplatz in den Optionen jeder Kamera ändern."
+          }
+        }
+      }
     }
   }
 }
