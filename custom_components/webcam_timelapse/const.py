@@ -71,6 +71,10 @@ CONF_LIGHT_SETTLE: Final = "light_settle"
 CONF_LIGHTS_MODE: Final = "lights_mode"
 CONF_LIGHTS_WINDOW_START: Final = "lights_window_start"
 CONF_LIGHTS_WINDOW_END: Final = "lights_window_end"
+# Capture only between two clock times; off captures around the clock.
+CONF_ACTIVE_HOURS: Final = "active_hours"
+CONF_ACTIVE_START: Final = "active_start"
+CONF_ACTIVE_END: Final = "active_end"
 # Read, never written: the on/off switch that `lights_mode` replaced. An
 # entry saved before the mode existed still carries it, and "night" is what
 # it meant.
@@ -102,6 +106,8 @@ DEFAULT_LIGHT_SETTLE: Final = 3
 DEFAULT_LIGHTS_MODE: Final = LIGHTS_MODE_ALWAYS
 DEFAULT_LIGHTS_WINDOW_START: Final = "20:00:00"
 DEFAULT_LIGHTS_WINDOW_END: Final = "06:00:00"
+DEFAULT_ACTIVE_START: Final = "06:00:00"
+DEFAULT_ACTIVE_END: Final = "22:00:00"
 
 # --- Bounds ---------------------------------------------------------------
 

@@ -50,6 +50,7 @@ from .const import (
 )
 from .encode import ImageDecodeError, encode_webp, measure_luma
 from .lights import CaptureLights, lights_mode, lights_window
+from .schedule import active_window, is_active
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -118,6 +119,8 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if custom_path
             else Path(hass.config.path(STORAGE_SUBDIR)) / entry.entry_id
         )
+
+        self.active_window = active_window(config)
 
         self.step: int = self.interval_minutes * 60
         self.capture_second: int = capture_second_for(entry.entry_id)
@@ -212,6 +215,11 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_tick(self, now: datetime) -> None:
         """Grid tick — request a refresh that performs a capture."""
         if self.paused:
+            return
+        # Outside the active hours the slot is simply left empty. Not a
+        # pause: the camera stays online, and the grid keeps its phase so
+        # the first frame of the morning lands on the usual boundary.
+        if not is_active(self.active_window, now):
             return
         self._capture_pending = True
         await self.async_refresh()

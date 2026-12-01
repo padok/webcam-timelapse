@@ -27,6 +27,9 @@ from custom_components.webcam_timelapse.config_flow import (
     validate_url,
 )
 from custom_components.webcam_timelapse.const import (
+    CONF_ACTIVE_END,
+    CONF_ACTIVE_HOURS,
+    CONF_ACTIVE_START,
     CONF_CAPTURE_INTERVAL,
     CONF_CAPTURE_LIGHTS,
     CONF_FRAMES_PATH,
@@ -102,12 +105,19 @@ def user_input(**overrides: Any) -> dict[str, Any]:
         CONF_LIGHTS_WINDOW_END: "06:00:00",
     }
     lighting.update(overrides.pop("lighting", {}))
+    schedule: dict[str, Any] = {
+        CONF_ACTIVE_HOURS: False,
+        CONF_ACTIVE_START: "06:00:00",
+        CONF_ACTIVE_END: "22:00:00",
+    }
+    schedule.update(overrides.pop("schedule", {}))
     return {
         CONF_NAME: "Kleine Erlauf",
         CONF_URL: URL,
         CONF_CAPTURE_INTERVAL: "10",
         CONF_RETENTION_DAYS: 14,
         "advanced": advanced,
+        "schedule": schedule,
         "lighting": lighting,
         **overrides,
     }
@@ -349,6 +359,50 @@ async def test_a_window_that_starts_when_it_ends_is_refused(
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "invalid_light_window"}
+
+
+async def test_active_hours_are_stored(
+    hass: HomeAssistant, mock_probe: AsyncMock
+) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        user_input(
+            schedule={
+                CONF_ACTIVE_HOURS: True,
+                CONF_ACTIVE_START: "07:00:00",
+                CONF_ACTIVE_END: "19:30:00",
+            }
+        ),
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_ACTIVE_HOURS] is True
+    assert result["data"][CONF_ACTIVE_START] == "07:00:00"
+    assert result["data"][CONF_ACTIVE_END] == "19:30:00"
+
+
+async def test_active_hours_that_start_when_they_end_are_refused(
+    hass: HomeAssistant, mock_probe: AsyncMock
+) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        user_input(
+            schedule={
+                CONF_ACTIVE_HOURS: True,
+                CONF_ACTIVE_START: "08:00:00",
+                CONF_ACTIVE_END: "08:00",
+            }
+        ),
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_active_window"}
 
 
 async def test_an_empty_window_only_matters_when_it_is_used(

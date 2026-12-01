@@ -35,6 +35,19 @@
               "username": "Nur nötig, wenn die Kamera per HTTP-Basisauthentifizierung geschützt ist."
             }
           },
+          "schedule": {
+            "name": "Aktive Zeiten",
+            "data": {
+              "active_hours": "Nur zu aktiven Zeiten aufnehmen",
+              "active_start": "Von",
+              "active_end": "Bis"
+            },
+            "data_description": {
+              "active_hours": "Aus lassen, um rund um die Uhr aufzunehmen. Einschalten für eine Kamera, die nachts nichts zeigt: keine dunklen Bilder, weniger Speicher.",
+              "active_start": "Ein Zeitraum über Mitternacht, etwa 22:00 bis 06:00, funktioniert.",
+              "active_end": "Ab dieser Uhrzeit werden bis zum nächsten Beginn keine Bilder gespeichert."
+            }
+          },
           "lighting": {
             "name": "Licht für die Aufnahme",
             "data": {
@@ -76,6 +89,19 @@
               "password": "Passwort"
             }
           },
+          "schedule": {
+            "name": "Aktive Zeiten",
+            "data": {
+              "active_hours": "Nur zu aktiven Zeiten aufnehmen",
+              "active_start": "Von",
+              "active_end": "Bis"
+            },
+            "data_description": {
+              "active_hours": "Aus lassen, um rund um die Uhr aufzunehmen. Einschalten für eine Kamera, die nachts nichts zeigt: keine dunklen Bilder, weniger Speicher.",
+              "active_start": "Ein Zeitraum über Mitternacht, etwa 22:00 bis 06:00, funktioniert.",
+              "active_end": "Ab dieser Uhrzeit werden bis zum nächsten Beginn keine Bilder gespeichert."
+            }
+          },
           "lighting": {
             "name": "Licht für die Aufnahme",
             "data": {
@@ -113,7 +139,8 @@
       "not_an_image": "Diese URL hat eine Seite geliefert, kein Bild. Verwende den direkten Link zur Bilddatei.",
       "timeout": "Die Kamera hat nicht rechtzeitig geantwortet.",
       "invalid_light": "Als Licht für die Aufnahme können nur Lichter und Schalter verwendet werden.",
-      "invalid_light_window": "Das Zeitfenster muss zu unterschiedlichen Uhrzeiten beginnen und enden."
+      "invalid_light_window": "Das Zeitfenster muss zu unterschiedlichen Uhrzeiten beginnen und enden.",
+      "invalid_active_window": "Die aktiven Zeiten beginnen und enden zur selben Uhrzeit."
     },
     "abort": {
       "already_configured": "Diese Bild-URL ist bereits eingerichtet.",
@@ -142,6 +169,19 @@
               "quality": "Bildqualität",
               "live_refresh": "Aktualisierung der Live-Ansicht",
               "frames_path": "Speicherordner"
+            }
+          },
+          "schedule": {
+            "name": "Aktive Zeiten",
+            "data": {
+              "active_hours": "Nur zu aktiven Zeiten aufnehmen",
+              "active_start": "Von",
+              "active_end": "Bis"
+            },
+            "data_description": {
+              "active_hours": "Aus lassen, um rund um die Uhr aufzunehmen. Einschalten für eine Kamera, die nachts nichts zeigt: keine dunklen Bilder, weniger Speicher.",
+              "active_start": "Ein Zeitraum über Mitternacht, etwa 22:00 bis 06:00, funktioniert.",
+              "active_end": "Ab dieser Uhrzeit werden bis zum nächsten Beginn keine Bilder gespeichert."
             }
           },
           "lighting": {
@@ -173,7 +213,8 @@
       "not_an_image": "Diese URL hat eine Seite geliefert, kein Bild. Verwende den direkten Link zur Bilddatei.",
       "timeout": "Die Kamera hat nicht rechtzeitig geantwortet.",
       "invalid_light": "Als Licht für die Aufnahme können nur Lichter und Schalter verwendet werden.",
-      "invalid_light_window": "Das Zeitfenster muss zu unterschiedlichen Uhrzeiten beginnen und enden."
+      "invalid_light_window": "Das Zeitfenster muss zu unterschiedlichen Uhrzeiten beginnen und enden.",
+      "invalid_active_window": "Die aktiven Zeiten beginnen und enden zur selben Uhrzeit."
     }
   },
   "selector": {

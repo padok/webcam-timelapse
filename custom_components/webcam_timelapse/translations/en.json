@@ -35,6 +35,19 @@
               "username": "Only needed if the camera is behind HTTP basic authentication."
             }
           },
+          "schedule": {
+            "name": "Active hours",
+            "data": {
+              "active_hours": "Only capture during active hours",
+              "active_start": "From",
+              "active_end": "To"
+            },
+            "data_description": {
+              "active_hours": "Leave it off to capture around the clock. Turn it on for a camera that shows nothing at night: no dark frames, less disk.",
+              "active_start": "A window across midnight, such as 22:00 to 06:00, works.",
+              "active_end": "From this time on no frames are saved until the next start."
+            }
+          },
           "lighting": {
             "name": "Lights for capture",
             "data": {
@@ -76,6 +89,19 @@
               "password": "Password"
             }
           },
+          "schedule": {
+            "name": "Active hours",
+            "data": {
+              "active_hours": "Only capture during active hours",
+              "active_start": "From",
+              "active_end": "To"
+            },
+            "data_description": {
+              "active_hours": "Leave it off to capture around the clock. Turn it on for a camera that shows nothing at night: no dark frames, less disk.",
+              "active_start": "A window across midnight, such as 22:00 to 06:00, works.",
+              "active_end": "From this time on no frames are saved until the next start."
+            }
+          },
           "lighting": {
             "name": "Lights for capture",
             "data": {
@@ -113,7 +139,8 @@
       "not_an_image": "That URL returned a page, not an image. Use the direct link to the image file.",
       "timeout": "The camera did not respond in time.",
       "invalid_light": "Only lights and switches can be used as capture lights.",
-      "invalid_light_window": "The time window has to start and end at different times."
+      "invalid_light_window": "The time window has to start and end at different times.",
+      "invalid_active_window": "The active hours start and end at the same time."
     },
     "abort": {
       "already_configured": "This image URL is already set up.",
@@ -142,6 +169,19 @@
               "quality": "Image quality",
               "live_refresh": "Live view refresh",
               "frames_path": "Storage folder"
+            }
+          },
+          "schedule": {
+            "name": "Active hours",
+            "data": {
+              "active_hours": "Only capture during active hours",
+              "active_start": "From",
+              "active_end": "To"
+            },
+            "data_description": {
+              "active_hours": "Leave it off to capture around the clock. Turn it on for a camera that shows nothing at night: no dark frames, less disk.",
+              "active_start": "A window across midnight, such as 22:00 to 06:00, works.",
+              "active_end": "From this time on no frames are saved until the next start."
             }
           },
           "lighting": {
@@ -173,7 +213,8 @@
       "not_an_image": "That URL returned a page, not an image. Use the direct link to the image file.",
       "timeout": "The camera did not respond in time.",
       "invalid_light": "Only lights and switches can be used as capture lights.",
-      "invalid_light_window": "The time window has to start and end at different times."
+      "invalid_light_window": "The time window has to start and end at different times.",
+      "invalid_active_window": "The active hours start and end at the same time."
     }
   },
   "selector": {

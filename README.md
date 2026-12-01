@@ -53,7 +53,7 @@ On Home Assistant older than 2026.11, use HACS instead: search for **Webcam Time
 2. Search for **Webcam Timelapse**.
 3. Enter a name and the image URL. Home Assistant checks the URL before saving, so a wrong one shows up right away.
 4. Choose how often to capture and how long to keep frames.
-5. Optional: open **Advanced** to change image size, quality or credentials, or **Lights for capture** to light the scene.
+5. Optional: open **Advanced** to change image size, quality or credentials, **Active hours** to capture only part of the day, or **Lights for capture** to light the scene.
 
 Add as many cameras as you like. Each one is its own entry with its own archive.
 
@@ -71,6 +71,8 @@ Add as many cameras as you like. Each one is its own entry with its own archive.
 | Storage folder | *(automatic)* | Leave empty unless you want frames somewhere else |
 | Verify SSL certificate | on | Turn off only for a camera with a self-signed certificate |
 | Username / Password | — | For a camera behind HTTP basic authentication |
+| Only capture during active hours | off | Capture only between the two times below |
+| From / To | 06:00 / 22:00 | The active hours. They may cross midnight |
 | Lights to switch on | — | Lights and switches to turn on for each capture |
 | Wait before capturing | 3 s | How long the lights are on before the frame is fetched. 0 to 30 s |
 | When to use them | At every capture | Every capture, only at night (sunset to sunrise), or only within a time window |
@@ -83,6 +85,14 @@ Select **Configure** on the camera's entry to change any field from the *Setup* 
 **Lowering Keep frames for deletes older frames at the next capture.** They can't be recovered.
 
 **A longer capture interval hides older frames.** Frames taken every minute have no place on a five-minute timeline. They stay on disk and expire normally, and switching back shows them again.
+
+### Active hours
+
+A camera that shows nothing at night, such as a ski slope or a shop front, fills half its archive with black frames. Turn on **Only capture during active hours** and set the two times: outside them no frame is saved, so the night costs no disk and playback doesn't drag through it.
+
+- **The times are your home's clock time**, so they follow daylight saving time. A window across midnight, such as 22:00 to 06:00, works.
+- **It isn't a pause.** The camera stays online and its live view keeps updating; only the scheduled captures outside the window are skipped. `capture_now` still captures at any time.
+- **The skipped hours show as gaps** on the card's timeline, like any other stretch without frames.
 
 ### Lights for capture
 
