@@ -108,7 +108,7 @@ export function widthToShow(
  * Without the day timeline the window is the whole archive, so only the
  * frames nearest the playhead are worth fetching.
  */
-export const WARM_LIMIT = 144;
+const WARM_LIMIT = 144;
 
 /**
  * The positions of `from..to` nearest `position` first, alternating after
