@@ -478,18 +478,6 @@ describe("full screen", () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
-  it("wraps Tab from the close button back to the first control", async () => {
-    await opened();
-    const event = new KeyboardEvent("keydown", {
-      key: "Tab",
-      bubbles: true,
-      composed: true,
-      cancelable: true,
-    });
-    closeButton().dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(true);
-  });
-
   const tab = (target: EventTarget, shiftKey: boolean): KeyboardEvent => {
     const event = new KeyboardEvent("keydown", {
       key: "Tab",
@@ -504,7 +492,7 @@ describe("full screen", () => {
   const firstControl = (): HTMLElement =>
     controls().querySelector<HTMLElement>("ha-icon-button, input")!;
 
-  it("puts the focus on the first control when Tab wraps", async () => {
+  it("wraps Tab from the close button back to the first control", async () => {
     await opened();
     const focus = vi.spyOn(firstControl(), "focus");
     expect(tab(closeButton(), false).defaultPrevented).toBe(true);
