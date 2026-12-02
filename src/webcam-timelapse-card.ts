@@ -1942,6 +1942,10 @@ export class WebcamTimelapseCard extends LitElement {
       justifyContent: "center",
       background: "rgba(0, 0, 0, 0.92)",
       cursor: "zoom-out",
+      // The layer holds focus only to take the keys; Tab never lands on
+      // it. Without this, the first key press drew the browser's ring
+      // around the whole screen. The controls show their own.
+      outline: "none",
       // 100dvh, not 100vh: on phones 100vh is the viewport with the
       // browser's toolbars hidden, which pushes the time row under them.
       height: "100dvh",
@@ -1982,44 +1986,46 @@ export class WebcamTimelapseCard extends LitElement {
     frame.addEventListener("pointerup", this.onZoomPointerUp);
     frame.addEventListener("pointercancel", this.onZoomPointerUp);
     frame.addEventListener("click", this.onZoomTap);
+    const styles = (this.constructor as typeof WebcamTimelapseCard).elementStyles;
     // Escape is not on a phone: a button to close, which also works zoomed.
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "wtl-close";
-    // An SVG cross, not the × character: a glyph sits wherever the font's
-    // metrics put it, which on phones is visibly off centre.
-    close.innerHTML =
-      '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">' +
-      '<path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.5" ' +
-      'stroke-linecap="round" fill="none"/></svg>';
-    close.setAttribute("aria-label", this.t("actions.close_fullscreen"));
+    // The card's own close button, as on the video player, in a shadow
+    // root with the card's styles like the time row below. Sized here,
+    // because the card's :host rule makes it a size container, which
+    // would collapse a box that sized itself to the button.
+    const close = document.createElement("div");
+    close.dataset.wtl = "close";
+    adoptStyles(close.attachShadow({ mode: "open" }), styles);
     Object.assign(close.style, {
       position: "absolute",
-      top: "calc(8px + env(safe-area-inset-top, 0px))",
-      right: "calc(8px + env(safe-area-inset-right, 0px))",
+      top: "calc(var(--ha-space-2, 8px) + env(safe-area-inset-top, 0px))",
+      right: "calc(var(--ha-space-2, 8px) + env(safe-area-inset-right, 0px))",
       width: "44px",
       height: "44px",
-      border: "0",
-      borderRadius: "50%",
-      background: "rgba(0, 0, 0, 0.5)",
-      color: "#fff",
-      // No browser default padding, and the cross centred by the layout.
-      padding: "0",
-      display: "grid",
-      placeItems: "center",
-      cursor: "pointer",
     });
-    close.addEventListener("click", (event) => {
-      event.stopPropagation();
-      this.closeFullscreen();
-    });
+    render(
+      html`<ha-icon-button
+        class="fullscreen-close"
+        .label=${this.t("actions.close_fullscreen")}
+        @click=${(event: Event) => {
+          event.stopPropagation();
+          this.closeFullscreen();
+        }}
+      >
+        <ha-icon icon="mdi:close"></ha-icon>
+      </ha-icon-button>`,
+      close.shadowRoot!,
+      { host: this },
+    );
     const caption = document.createElement("div");
     caption.dataset.wtl = "caption";
     Object.assign(caption.style, {
       flex: "none",
       color: "#fff",
-      font: "14px var(--ha-font-family-body, sans-serif)",
-      padding: "8px",
+      font: "var(--ha-font-size-m, 14px) var(--ha-font-family-body, sans-serif)",
+      // The time changes on every frame of playback: even figures keep
+      // the centred line from shaking.
+      fontVariantNumeric: "tabular-nums",
+      padding: "var(--ha-space-2, 8px)",
     });
     // The time row is the card's own template, rendered into a shadow root
     // that adopts the card's styles: the same controls, the same handlers,
@@ -2027,15 +2033,12 @@ export class WebcamTimelapseCard extends LitElement {
     // on the dark backdrop in either theme.
     const controls = document.createElement("div");
     controls.dataset.wtl = "controls";
-    adoptStyles(
-      controls.attachShadow({ mode: "open" }),
-      (this.constructor as typeof WebcamTimelapseCard).elementStyles,
-    );
+    adoptStyles(controls.attachShadow({ mode: "open" }), styles);
     Object.assign(controls.style, {
       width: "min(calc(100% - 16px), 960px)",
       boxSizing: "border-box",
-      padding: "4px 8px",
-      marginBottom: "8px",
+      padding: "var(--ha-space-1, 4px) var(--ha-space-2, 8px)",
+      marginBottom: "var(--ha-space-2, 8px)",
       flex: "none",
       borderRadius: "var(--ha-card-border-radius, 12px)",
       background: "var(--card-background-color, #fff)",
@@ -2233,7 +2236,9 @@ export class WebcamTimelapseCard extends LitElement {
         ...(this.fullscreenControls?.shadowRoot?.querySelectorAll<HTMLElement>(
           "ha-icon-button, input",
         ) ?? []),
-        ...(this.fullscreenLayer?.querySelectorAll<HTMLElement>(".wtl-close") ?? []),
+        ...(this.fullscreenLayer
+          ?.querySelector('[data-wtl="close"]')
+          ?.shadowRoot?.querySelectorAll<HTMLElement>("ha-icon-button") ?? []),
       ];
       const path = event.composedPath();
       const at = focusable.findIndex((element) => path.includes(element));

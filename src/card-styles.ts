@@ -815,17 +815,26 @@ export const cardStyles = css`
   }
 
   /* The badges' corner and scrim. Top right, where the video's own
-     controls never sit. */
+     controls never sit. Full screen's close looks the same, at 44 px: it
+     is the one way out on a phone, over whatever the picture shows. */
+  .player-close,
+  .fullscreen-close {
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+  }
   .player-close {
     position: absolute;
     top: 8px;
     right: 8px;
-    border-radius: 50%;
-    background: rgba(0, 0, 0, 0.6);
-    color: #fff;
     --ha-icon-button-size: 40px;
     --mdc-icon-button-size: 40px;
     --mdc-icon-size: 20px;
+  }
+  .fullscreen-close {
+    --ha-icon-button-size: 44px;
+    --mdc-icon-button-size: 44px;
+    --mdc-icon-size: 24px;
   }
 
   /* --- scrubber ---------------------------------------------------- */

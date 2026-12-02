@@ -268,6 +268,10 @@ describe("the repeat button", () => {
 describe("full screen", () => {
   const layer = (): HTMLElement | null => document.body.querySelector('[role="dialog"]');
   const caption = (): string => layer()?.querySelector('[data-wtl="caption"]')?.textContent ?? "";
+  const closeButton = (): HTMLElement =>
+    layer()!
+      .querySelector<HTMLElement>('[data-wtl="close"]')!
+      .shadowRoot!.querySelector<HTMLElement>("ha-icon-button")!;
   const key = (target: EventTarget, name: string): KeyboardEvent => {
     const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
     target.dispatchEvent(event);
@@ -417,7 +421,7 @@ describe("full screen", () => {
   it("closes from its close button, zoomed or not", async () => {
     await opened();
     key(layer()!, "+");
-    layer()!.querySelector<HTMLElement>(".wtl-close")!.click();
+    closeButton().click();
     expect(layer()).toBeNull();
   });
 
@@ -456,13 +460,11 @@ describe("full screen", () => {
 
   it("has a close button with its own label, and Tab reaches it", async () => {
     await opened();
-    const close = layer()!.querySelector<HTMLElement>(".wtl-close")!;
-    expect(close.getAttribute("aria-label")).toBe("Close full screen");
-    // A drawn cross centred by the layout, not a text glyph placed by font metrics.
-    expect(close.querySelector("svg")).not.toBeNull();
-    expect(close.textContent).toBe("");
-    expect(close.style.display).toBe("grid");
-    expect(close.style.padding).toBe("0px");
+    const close = closeButton() as HTMLElement & { label: string };
+    // The card's icon button, as everywhere else, with the MDI cross.
+    expect(close.localName).toBe("ha-icon-button");
+    expect(close.label).toBe("Close full screen");
+    expect(close.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:close");
     const range = controls().querySelector<HTMLElement>('input[type="range"]')!;
     range.focus();
     // The scrubber is the last control in the row: Tab goes on to the close button.
@@ -474,6 +476,18 @@ describe("full screen", () => {
     });
     range.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(false);
+  });
+
+  it("wraps Tab from the close button back to the first control", async () => {
+    await opened();
+    const event = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    closeButton().dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it("closes when the card leaves the page", async () => {
