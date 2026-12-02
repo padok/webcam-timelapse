@@ -18,13 +18,19 @@ was modelled against.
 
 from __future__ import annotations
 
+import contextlib
 import os
+import threading
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, Final
 
 FRAME_SUFFIX: Final = ".webp"
 _TMP_SUFFIX: Final = ".tmp"
+#: Downscaled copies of frames, made on request for the card, live under
+#: ``<frames_dir>/sizes/<width>/<slot>.webp``. They are a cache: deleting
+#: the folder costs nothing but the time to make them again.
+SIZES_DIR: Final = "sizes"
 
 
 def slot_for(timestamp: float, step: int) -> int:
@@ -45,6 +51,39 @@ def slot_for(timestamp: float, step: int) -> int:
 def frame_path(frames_dir: Path, slot: int) -> Path:
     """Return the absolute path of the frame for ``slot``."""
     return frames_dir / f"{slot}{FRAME_SUFFIX}"
+
+
+def sized_path(frames_dir: Path, slot: int, width: int) -> Path:
+    """Return the path of the frame for ``slot`` downscaled to ``width``."""
+    return frames_dir / SIZES_DIR / str(width) / f"{slot}{FRAME_SUFFIX}"
+
+
+def write_sized(frames_dir: Path, slot: int, width: int, data: bytes) -> Path:
+    """Write one downscaled frame atomically and return its path.
+
+    Two requests for the same size can make it at the same time, so each
+    writes its own temporary file (named after the thread) before the
+    replace; whichever lands last wins, and both are the same image.
+    """
+    target = sized_path(frames_dir, slot, width)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f"{target.name}.{threading.get_ident()}{_TMP_SUFFIX}")
+    try:
+        tmp.write_bytes(data)
+        tmp.replace(target)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+    return target
+
+
+def _size_dirs(frames_dir: Path) -> list[Path]:
+    """The ``sizes/<width>`` folders that exist, so a prune unlinks only there."""
+    sizes = frames_dir / SIZES_DIR
+    if not sizes.is_dir():
+        return []
+    with os.scandir(sizes) as entries:
+        return [Path(entry.path) for entry in entries if entry.name.isdigit()]
 
 
 def write_frame(frames_dir: Path, slot: int, data: bytes) -> Path:
@@ -117,13 +156,22 @@ def frame_sizes(frames_dir: Path, slots: list[int]) -> list[tuple[int, int]]:
 
     A frame that is gone by the time it is measured (pruned by the
     disk-space rule on another thread) is left out rather than raising.
+
+    A frame's size includes its downscaled copies (``sizes/<width>/``):
+    they are deleted with it, so the size cap and the disk-space rule
+    count what deleting it frees, and do not prune further than needed.
     """
+    size_dirs = _size_dirs(frames_dir)
     sizes: list[tuple[int, int]] = []
     for slot in slots:
         try:
-            sizes.append((slot, frame_path(frames_dir, slot).stat().st_size))
+            size = frame_path(frames_dir, slot).stat().st_size
         except OSError:
             continue
+        for size_dir in size_dirs:
+            with contextlib.suppress(OSError):
+                size += (size_dir / f"{slot}{FRAME_SUFFIX}").stat().st_size
+        sizes.append((slot, size))
     return sizes
 
 
@@ -140,8 +188,12 @@ def prune(frames_dir: Path, slots: list[int], cutoff: int) -> list[int]:
     observable race is a request that resolved the index microseconds
     before the unlink, which yields a single 404 that the card already
     renders as a gap.
+
+    Each frame's downscaled copies (``sizes/<width>/``) go with it, so
+    every way of pruning (retention, ``purge_all``) keeps them in step.
     """
     removed: list[int] = []
+    size_dirs = _size_dirs(frames_dir)
     for slot in slots:
         if slot >= cutoff:
             break  # slots is sorted; everything after this survives
@@ -151,6 +203,9 @@ def prune(frames_dir: Path, slots: list[int], cutoff: int) -> list[int]:
             pass  # already gone: nothing to do, still counts as pruned
         except OSError:
             continue  # permissions or IO error — leave it, try again next tick
+        for size_dir in size_dirs:
+            with contextlib.suppress(OSError):
+                (size_dir / f"{slot}{FRAME_SUFFIX}").unlink(missing_ok=True)
         removed.append(slot)
     return removed
 
@@ -284,12 +339,17 @@ def read_frame(frames_dir: Path, slot: int) -> bytes | None:
 
 
 def disk_usage(frames_dir: Path) -> int:
-    """Total bytes occupied by stored frames."""
+    """Total bytes occupied by stored frames, their downscaled copies included."""
     if not frames_dir.is_dir():
         return 0
+    return _frame_bytes(frames_dir) + sum(
+        _frame_bytes(size_dir) for size_dir in _size_dirs(frames_dir)
+    )
 
+
+def _frame_bytes(folder: Path) -> int:
     total = 0
-    with os.scandir(frames_dir) as entries:
+    with os.scandir(folder) as entries:
         for entry in entries:
             if not entry.name.endswith(FRAME_SUFFIX):
                 continue

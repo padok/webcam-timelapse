@@ -45,6 +45,19 @@ class EncodedFrame(NamedTuple):
     luma: int
 
 
+def image_width(raw: bytes) -> int:
+    """Pixel width of an encoded image, read from its header alone.
+
+    Raises:
+        ImageDecodeError: The payload is not an image Pillow can identify.
+    """
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            return int(image.width)
+    except (UnidentifiedImageError, OSError) as err:
+        raise ImageDecodeError(str(err)) from err
+
+
 def encode_webp(raw: bytes, max_width: int, quality: int) -> EncodedFrame:
     """Convert an arbitrary still image to a (optionally downscaled) WebP.
 

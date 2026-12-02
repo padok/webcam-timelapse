@@ -26,7 +26,13 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
-from .const import CARD_VERSION, DOMAIN, FRAME_EXTENSION, FRAMES_URL_BASE
+from .const import (
+    CARD_VERSION,
+    DOMAIN,
+    FRAME_EXTENSION,
+    FRAME_SIZES,
+    FRAMES_URL_BASE,
+)
 from .export import EXPORT_FIELDS, ExportError, ExportOptions, async_get_exporter
 
 WS_TYPE_INDEX = f"{DOMAIN}/index"
@@ -150,6 +156,9 @@ async def websocket_index(
             "retention_days": coordinator.data["retention_days"],
             "online": coordinator.data["online"],
             "newest_slot": coordinator.data["newest_slot"],
+            # Widths `?w=` serves smaller copies at; a card that finds no
+            # `sizes` (an older integration) asks for the frames as stored.
+            "sizes": list(FRAME_SIZES),
         },
     )
 

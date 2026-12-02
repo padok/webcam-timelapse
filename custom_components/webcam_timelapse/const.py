@@ -164,6 +164,12 @@ CAPTURE_SECOND_MAX: Final = 29
 
 ALLOWED_MAX_WIDTHS: Final[tuple[int, ...]] = (0, 640, 800, 1024, 1280, 1600, 1920)
 
+# Widths the frame view can downscale to (``?w=``), smallest first. A card
+# asks for the one that fits the picture on screen, so a phone does not
+# decode a 4K frame for every frame of playback. Few on purpose: every
+# width is another copy of the archive on disk, made on first request.
+FRAME_SIZES: Final[tuple[int, ...]] = (640, 1280, 1920)
+
 # 0 = no age limit: frames stay until the size cap or the low-disk rule
 # removes them; with neither set, nothing does.
 MIN_RETENTION_DAYS: Final = 0

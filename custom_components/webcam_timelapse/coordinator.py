@@ -48,6 +48,7 @@ from .const import (
     DEFAULT_QUALITY,
     DEFAULT_RETENTION_DAYS,
     DOMAIN,
+    FRAME_SIZES,
     STORAGE_SUBDIR,
 )
 from .disk_guard import disk_usage, get_guard
@@ -444,9 +445,31 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     translation_placeholders={"error": str(err)},
                 ) from err
 
+            small = FRAME_SIZES[0]
+            raw = result.raw
+
             def _persist() -> None:
                 frame_store.write_frame(self.frames_dir, slot, frame.data)
                 frame_store.append_luma(self.frames_dir, slot, frame.luma)
+                # The smallest copy is what a drag on the card's scrubber
+                # shows. Made now, from the image already in memory, it is
+                # there before anyone scrubs; the frame view would otherwise
+                # make it on the first request, which on a small board takes
+                # longer than the card's whole budget for a frame. Larger
+                # copies stay on request: they are asked for one at a time.
+                if frame.width > small:
+                    try:
+                        copy = encode_webp(raw, small, self.quality)
+                        sized = frame_store.write_sized(
+                            self.frames_dir, slot, small, copy.data
+                        )
+                        # The disk-space rule runs on other threads: a frame
+                        # pruned while its copy was encoded takes the copy
+                        # with it, as the frame view's copies do.
+                        if not frame_store.frame_path(self.frames_dir, slot).is_file():
+                            sized.unlink(missing_ok=True)
+                    except (ImageDecodeError, OSError) as err:
+                        _LOGGER.debug("No %s px copy of slot %s: %s", small, slot, err)
 
             await self.hass.async_add_executor_job(_persist)
 

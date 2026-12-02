@@ -297,3 +297,48 @@ async def test_a_camera_size_cap_drops_its_oldest_frames(
 
     assert coordinator.data["frame_count"] == 10
     assert len(frame_store.scan_slots(coordinator.frames_dir)) == 10
+
+
+def copy_every_frame(frames_dir: Path) -> None:
+    """A 640 px copy of every frame, as large as the frame, as a card would leave."""
+    for slot in frame_store.scan_slots(frames_dir):
+        frame_store.write_sized(frames_dir, slot, 640, b"y" * FRAME)
+
+
+async def test_a_camera_size_cap_counts_the_copies_with_their_frame(
+    hass: HomeAssistant,
+    mock_fetch: AsyncMock,
+    freezer: FrozenDateTimeFactory,
+    disk: FakeDisk,
+) -> None:
+    """Deleting a frame frees its copies too, so each frame counts twice here."""
+    freezer.move_to(NOW)
+    entry = make_entry(**{CONF_MAX_SIZE_GB: 10_000 / GB})
+    assert await setup_entry(hass, entry)
+    coordinator = entry.runtime_data
+    fill(coordinator.frames_dir, 4)  # 16 kB of frames and 16 kB of copies
+    copy_every_frame(coordinator.frames_dir)
+
+    await coordinator.async_refresh()
+
+    kept = frame_store.scan_slots(coordinator.frames_dir)
+    assert len(kept) == 5
+    # No copy outlives its frame, and the cap holds.
+    copies = frame_store.sized_path(coordinator.frames_dir, kept[0], 640).parent
+    assert sorted(int(path.stem) for path in copies.iterdir()) == kept
+    assert frame_store.disk_usage(coordinator.frames_dir) <= 10_000
+
+
+async def test_the_total_cap_counts_the_copies_with_their_frame(
+    hass: HomeAssistant, two_cameras, disk: FakeDisk
+) -> None:
+    for frames_dir in disk.dirs:
+        copy_every_frame(frames_dir)
+    disk.total = 10**9
+    # 64 kB with the copies against a 25 kB cap: every day but today goes.
+    await guard_of(hass).async_update_settings(
+        {CONF_MIN_FREE_PERCENT: 0, CONF_TOTAL_CAP_GB: 25_000 / GB}
+    )
+    await hass.async_block_till_done()
+    for frames_dir in disk.dirs:
+        assert remaining_days(frames_dir) == ["2026-08-10"]

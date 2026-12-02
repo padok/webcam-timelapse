@@ -72,6 +72,8 @@ async def test_index_describes_gaps(
     assert result["count"] == 5
     assert result["gaps"] == [[2, 2]]
     assert result["newest_slot"] == t0 + 4 * 600
+    # The widths the frame view makes smaller copies at.
+    assert result["sizes"] == [640, 1280, 1920]
     assert result["retention_days"] == 14
     assert result["online"] is True
 

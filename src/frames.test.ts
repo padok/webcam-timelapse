@@ -493,6 +493,41 @@ describe("FrameCache", () => {
     expect(fetchFrame).toHaveBeenCalledTimes(4);
   });
 
+  it("knows which frames have arrived, without asking for any", async () => {
+    let answer: (() => void) | undefined;
+    const fetchFrame = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = () => resolve(new Response(new Blob(["webp"])));
+        }),
+    );
+    const frames = cache(fetchFrame, 1);
+
+    expect(frames.has("/f/a.webp")).toBe(false);
+    const pending = frames.get("/f/a.webp");
+    expect(frames.has("/f/a.webp")).toBe(false);
+    answer!();
+    await pending;
+    expect(frames.has("/f/a.webp")).toBe(true);
+    expect(fetchFrame).toHaveBeenCalledTimes(1);
+
+    // Evicted, so no longer held.
+    const next = frames.get("/f/b.webp");
+    answer!();
+    await next;
+    expect(frames.has("/f/a.webp")).toBe(false);
+    expect(frames.has("/f/b.webp")).toBe(true);
+
+    frames.clear();
+    expect(frames.has("/f/b.webp")).toBe(false);
+  });
+
+  it("does not count a frame that could not be fetched as arrived", async () => {
+    const frames = cache(() => Promise.resolve(new Response(null, { status: 404 })));
+    await frames.get("/f/a.webp");
+    expect(frames.has("/f/a.webp")).toBe(false);
+  });
+
   it("revokes every URL on clear", async () => {
     const frames = cache(ok);
     await frames.get("/f/a.webp");
