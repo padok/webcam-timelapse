@@ -267,7 +267,7 @@ describe("the repeat button", () => {
 
 describe("full screen", () => {
   const layer = (): HTMLElement | null => document.body.querySelector('[role="dialog"]');
-  const caption = (): string => layer()?.querySelector("div")?.textContent ?? "";
+  const caption = (): string => layer()?.querySelector('[data-wtl="caption"]')?.textContent ?? "";
   const key = (target: EventTarget, name: string): KeyboardEvent => {
     const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
     target.dispatchEvent(event);
@@ -329,6 +329,151 @@ describe("full screen", () => {
     expect(key(layer()!, "Escape").defaultPrevented).toBe(true);
     expect(layer()).toBeNull();
     expect(root(el).activeElement).toBe(root(el).querySelector(".layers"));
+  });
+
+  const controls = (): ShadowRoot =>
+    layer()!.querySelector<HTMLElement>('[data-wtl="controls"]')!.shadowRoot!;
+
+  it("shows the card's time row under the picture: steps, play and the scrubber", async () => {
+    await opened();
+    const row = controls().querySelector(".timerow")!;
+    expect(row).not.toBeNull();
+    expect(row.querySelectorAll(".step")).toHaveLength(2);
+    expect(row.querySelector(".play")).not.toBeNull();
+    expect(row.querySelector('input[type="range"]')).not.toBeNull();
+  });
+
+  it("plays from its play button, which does not close the layer", async () => {
+    const el = await opened();
+    const play = (): HTMLElement => controls().querySelector<HTMLElement>(".play")!;
+    expect((play() as HTMLElement & { label: string }).label).toBe("Play");
+    play().click();
+    await el.updateComplete;
+    expect(layer()).not.toBeNull();
+    expect((play() as HTMLElement & { label: string }).label).toBe("Pause");
+  });
+
+  it("scrubs from its own scrubber, and the picture and caption follow", async () => {
+    const el = await opened();
+    const range = controls().querySelector<HTMLInputElement>('input[type="range"]')!;
+    range.value = range.min;
+    range.dispatchEvent(new Event("input"));
+    range.dispatchEvent(new Event("change"));
+    await settled(el);
+    await vi.waitFor(() => expect(caption()).not.toContain("LIVE"));
+    expect(layer()).not.toBeNull();
+  });
+
+  it("plays and pauses on Space instead of closing", async () => {
+    const el = await opened();
+    expect(key(layer()!, " ").defaultPrevented).toBe(true);
+    await el.updateComplete;
+    expect(layer()).not.toBeNull();
+    const play = controls().querySelector<HTMLElement & { label: string }>(".play")!;
+    expect(play.label).toBe("Pause");
+  });
+
+  const frame = (): HTMLElement => layer()!.querySelector("img")!.parentElement!;
+  const transform = (): string => layer()!.querySelector("img")!.style.transform;
+
+  it("zooms on the wheel, and back to the whole picture with 0", async () => {
+    await opened();
+    frame().dispatchEvent(new WheelEvent("wheel", { deltaY: -300, cancelable: true }));
+    expect(transform()).toMatch(/scale\(/);
+    expect(key(layer()!, "0").defaultPrevented).toBe(true);
+    expect(transform()).toBe("");
+  });
+
+  it("zooms with + and out with -", async () => {
+    await opened();
+    key(layer()!, "+");
+    expect(transform()).toMatch(/scale\(1\.5\)/);
+    key(layer()!, "-");
+    expect(transform()).toBe("");
+  });
+
+  it("toggles zoom on a double tap, and a tap only closes the whole picture", async () => {
+    await opened();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      frame().click();
+      frame().click();
+      expect(transform()).toMatch(/scale\(2\.5\)/);
+      // Zoomed: a single tap does not close.
+      frame().click();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(layer()).not.toBeNull();
+      // Whole picture again, then a single tap closes once no second follows.
+      key(layer()!, "0");
+      frame().click();
+      expect(layer()).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(layer()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closes from its close button, zoomed or not", async () => {
+    await opened();
+    key(layer()!, "+");
+    layer()!.querySelector<HTMLElement>(".wtl-close")!.click();
+    expect(layer()).toBeNull();
+  });
+
+  it("leaves the browser's own zoom keys alone", async () => {
+    await opened();
+    const event = new KeyboardEvent("keydown", {
+      key: "+",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    layer()!.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(transform()).toBe("");
+  });
+
+  it("takes a small wobble of the finger as a tap, and a real move as a drag", async () => {
+    await opened();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const pointer = (type: string, x: number): void => {
+        frame().dispatchEvent(
+          new PointerEvent(type, { pointerId: 1, clientX: x, clientY: 0, bubbles: true }),
+        );
+      };
+      pointer("pointerdown", 100);
+      pointer("pointermove", 104);
+      pointer("pointerup", 104);
+      frame().click();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(layer()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("has a close button with its own label, and Tab reaches it", async () => {
+    await opened();
+    const close = layer()!.querySelector<HTMLElement>(".wtl-close")!;
+    expect(close.getAttribute("aria-label")).toBe("Close full screen");
+    // A drawn cross centred by the layout, not a text glyph placed by font metrics.
+    expect(close.querySelector("svg")).not.toBeNull();
+    expect(close.textContent).toBe("");
+    expect(close.style.display).toBe("grid");
+    expect(close.style.padding).toBe("0px");
+    const range = controls().querySelector<HTMLElement>('input[type="range"]')!;
+    range.focus();
+    // The scrubber is the last control in the row: Tab goes on to the close button.
+    const event = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    range.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
   });
 
   it("closes when the card leaves the page", async () => {

@@ -122,7 +122,8 @@
     "show_entity": "Show details for {v}",
     "hide_readings": "Hide readings",
     "show_readings": "Show readings",
-    "show_fullscreen": "Show full screen"
+    "show_fullscreen": "Show full screen",
+    "close_fullscreen": "Close full screen"
   },
   "export": {
     "open": "Export video",
