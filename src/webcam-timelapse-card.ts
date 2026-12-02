@@ -2204,8 +2204,9 @@ export class WebcamTimelapseCard extends LitElement {
   };
 
   private onFullscreenKey = (event: KeyboardEvent): void => {
-    // Keys aimed at a control (the scrubber's arrows, a button's Enter or
-    // Space) are the control's: only keys on the layer itself are handled.
+    // Enter, Space and the arrows aimed at a control (a button's Enter or
+    // Space, the scrubber's arrows) are the control's: they close, play and
+    // step only when the focus is on the layer itself.
     const onControl = event.composedPath()[0] !== this.fullscreenLayer;
     if (event.key === "Escape" || (event.key === "Enter" && !onControl)) {
       event.preventDefault();
@@ -2238,8 +2239,6 @@ export class WebcamTimelapseCard extends LitElement {
    * is handled; between two controls the browser moves the focus.
    */
   private trapTab(event: KeyboardEvent): void {
-    // The focus sits inside ha-icon-button's own shadow root, so the
-    // control is found anywhere in the event's path, not as its target.
     const focusable = [
       ...(this.fullscreenControls?.shadowRoot?.querySelectorAll<HTMLElement>(
         "ha-icon-button, input",
@@ -2248,8 +2247,11 @@ export class WebcamTimelapseCard extends LitElement {
         ?.querySelector('[data-wtl="close"]')
         ?.shadowRoot?.querySelectorAll<HTMLElement>("ha-icon-button") ?? []),
     ];
+    // Every control sits in a shadow root (the row's, the close button's,
+    // ha-icon-button's own), so at the layer the event's target is a host:
+    // the control is found anywhere in the composed path. -1 when the focus
+    // is on the layer itself, which counts as both ends.
     const path = event.composedPath();
-    // -1 when the focus is on the layer itself: that counts as both ends.
     const at = focusable.findIndex((element) => path.includes(element));
     const last = focusable.length - 1;
     const atStart = at <= 0;
