@@ -11,7 +11,7 @@ Keep a webcam's history and scroll back through it. Home Assistant fetches one i
 ## Features
 
 - Captures any still-image URL every 1 to 60 minutes and keeps the frames for up to a year, or up to a size you set.
-- Plays the archive back on a card at up to 64×, a day at a time with a date picker, on repeat or full screen.
+- Plays the archive back on a card at up to 64×, a day at a time, on repeat or full screen with zoom.
 - Shows sensor readings and sparklines over the picture, each with the value in effect at that frame.
 - Switches lights on for each capture, or captures only between two clock times, for a scene that is dark at night.
 - Evens out cloud flicker during playback without touching the stored frames.
@@ -142,7 +142,7 @@ Measured on a 1200×900 source scaled to 1024 px:
 
 Unless you set a storage folder, frames live in `config/.cache/webcam_timelapse/<entry_id>/`. Home Assistant skips that folder when it makes a backup, so a large archive won't bloat your backups.
 
-The card also asks for **smaller copies** of frames wider than it needs (640, 1280 or 1920 px). The 640 px copy is made when the frame is captured; the others are made once, the first time a card asks for them. All are kept in a `sizes/` folder next to the frames. Copies are deleted together with their frame, and count towards *Storage used*, *Maximum archive size* and the disk-space rule. An archive already limited to 1024 px only ever gets 640 px copies, about a quarter of the archive's size again; a camera stored at full 4K resolution gets the 640 px copy of every frame (roughly a tenth of the archive again) and the larger ones only for frames someone viewed.
+The card also asks for **smaller copies** of large frames: 640, 1280 or 1920 px wide, each only for frames at least twice as wide as the copy. The 640 px copy is made when the frame is captured, a larger one the first time a card shows the frame at that size, and all of them are kept in a `sizes/` folder next to the frames. Copies are deleted with their frame and count towards *Storage used*, *Maximum archive size* and the disk-space rule. An archive limited to 1024 px, the default, gets no copies. A camera stored at 4K gets the 640 px copy of every frame, roughly a tenth of the archive again, and the larger ones only for frames a card has shown at that size.
 
 ## Entities
 
@@ -218,7 +218,9 @@ Every option is also in the visual editor.
 | `entities_left` | — | Readings for a second, bottom-left block |
 | `overlay_title_left` | — | Heading above `entities_left` |
 
-**Controls sit under the picture.** The first row picks the day: ‹ and › page to the previous or next day at the same clock time, the date opens a calendar, and next to it are the speed, **Live** (back to the newest frame, filled while you are on it) and the export button. The second row plays, steps one frame and scrubs through that day, with the clock time on the right. Play runs the day in a loop. Tap the picture to see the frame full screen; tap again or press Escape to close it.
+**Controls sit under the picture.** The first row picks the day: ‹ and › page to the previous or next day at the same clock time, the date opens a calendar, and next to it are the speed, **Live** (back to the newest frame, filled while you are on it) and the export button. The second row plays, steps one frame and scrubs through that day, with the clock time on the right. Play runs the day in a loop. Tap the picture to see it full screen.
+
+**Full screen** shows the frame as large as the screen allows, with the same play, step and scrub row under it. Pinch, scroll or double-tap to zoom in, drag to look around, and double-tap again to zoom back out. On a keyboard, + and − zoom, 0 resets, Space plays and pauses, and the arrow keys step. The × in the corner or Escape closes it, and so does a tap on the picture while it isn't zoomed.
 
 **With `day_timeline: false`** the controls sit over the picture instead — play, step one frame, cycle the speed, jump back to now — and the bar below scrubs the whole archive. Arrow keys, Home, End and Page Up/Down work too. The scrubber is a real slider, so your keyboard and screen reader treat it as one.
 
@@ -314,10 +316,10 @@ A frame from a 4K camera is 3840 px wide, and a phone that decodes one for every
 
 - A small copy shows first, at once, and the copy that fits the picture replaces it as soon as it has arrived. Nothing goes blank in between.
 - While you drag the scrubber, the card shows the copy that fills the picture's width, without the screen's extra pixel density: 640 px in a card on a phone, up to 1920 px full screen. It sharpens when you let go.
-- While the picture holds still, the card fetches the day's copies ahead (640 px in the card, the drag size full screen), so a first drag over the day finds them already there.
+- While the picture holds still, the card fetches the day's 640 px copies ahead, so a first drag over the day finds them already there. Full screen, a drag shows them until its larger copy has arrived. With the browser's data saver on, the card fetches nothing ahead.
 - Playback uses the copy that fits, and the drag size above 4×, so the picture gets sharper when you stop. Full screen shows the frame as stored once it holds still.
 
-Nothing to set up. With an integration older than this card, the card asks for the frames as stored.
+Nothing to set up. The card asks for the frames as stored when the integration is older than the card, or when the frames are too small for a copy to save anything, as in the default 1024 px archive.
 
 ### Smoothing cloud flicker
 
