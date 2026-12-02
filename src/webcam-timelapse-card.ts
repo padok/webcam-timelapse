@@ -165,6 +165,47 @@ function storeLoopChoice(camera: string, loop: boolean): void {
   }
 }
 
+const ASPECT_KEY = "webcam-timelapse:aspect:";
+
+/**
+ * The frame shape this browser last saw for a camera, as `width / height`
+ * for CSS, so the stage is reserved at that shape before the first frame
+ * decodes. Without it every load would start at 4:3 and jump once.
+ */
+function readAspect(camera: string): string | undefined {
+  try {
+    const stored = window.localStorage.getItem(ASPECT_KEY + camera);
+    return stored !== null && /^[1-9]\d* \/ [1-9]\d*$/.test(stored) ? stored : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function storeAspect(camera: string, aspect: string): void {
+  try {
+    window.localStorage.setItem(ASPECT_KEY + camera, aspect);
+  } catch {
+    // Not remembered: the next load starts at 4:3 and adjusts once.
+  }
+}
+
+/**
+ * The stage's shape for a frame, as `width / height` in lowest terms for
+ * the CSS aspect-ratio, kept between square and 21:9. A portrait camera
+ * would otherwise make the stage taller than the screen on a full-width
+ * card, and a wide panorama too short for the controls drawn over it;
+ * beyond those limits the frame is letterboxed as before.
+ */
+export function aspectOf(width: number, height: number): string {
+  const w = Math.round(width);
+  const h = Math.round(height);
+  if (w < h) return "1 / 1";
+  if (w * 9 > h * 21) return "21 / 9";
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  const d = gcd(w, h) || 1;
+  return `${w / d} / ${h / d}`;
+}
+
 interface WindowWithCustomCards extends Window {
   customCards?: {
     type: string;
@@ -352,6 +393,10 @@ export class WebcamTimelapseCard extends LitElement {
     });
     this.speed = SPEEDS.includes(this.config.speed as never) ? this.config.speed : DEFAULT_SPEED;
     this.looping = readLoopChoice(this.config.camera_entity) ?? this.config.loop;
+    // Another camera (the editor can switch it) may share the frame size
+    // of the last one; forget it, so its first frame sets the shape again.
+    this.frameSize = null;
+    this.applyAspect(readAspect(this.config.camera_entity));
     // Size the ring for the speed the card actually starts at. Left at the
     // 1x default it held four slots while the window asked for sixteen, so
     // three quarters of every prefetch was dropped the moment it was
@@ -1165,6 +1210,21 @@ export class WebcamTimelapseCard extends LitElement {
     if (width <= 0 || height <= 0) return;
     if (this.frameSize?.[0] === width && this.frameSize[1] === height) return;
     this.frameSize = [width, height];
+    // The stage takes the frame's own shape, so a 16:9 camera fills the
+    // card instead of sitting between black bars in a 4:3 box.
+    const aspect = aspectOf(width, height);
+    this.applyAspect(aspect);
+    if (this.config) storeAspect(this.config.camera_entity, aspect);
+  }
+
+  /**
+   * Set the stage's shape, or go back to the stylesheet's 4:3. Inline on
+   * the host, the element `--wtl-aspect` is defined on, so it replaces
+   * the stylesheet's value for this card only.
+   */
+  private applyAspect(aspect: string | undefined): void {
+    if (aspect) this.style.setProperty("--wtl-aspect", aspect);
+    else this.style.removeProperty("--wtl-aspect");
   }
 
   /** Which way the crop slides, or null when the chosen format cuts nothing. */
