@@ -421,6 +421,61 @@ describe("full screen", () => {
     expect(layer()).toBeNull();
   });
 
+  it("leaves the browser's own zoom keys alone", async () => {
+    await opened();
+    const event = new KeyboardEvent("keydown", {
+      key: "+",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    layer()!.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(transform()).toBe("");
+  });
+
+  it("takes a small wobble of the finger as a tap, and a real move as a drag", async () => {
+    await opened();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const pointer = (type: string, x: number): void => {
+        frame().dispatchEvent(
+          new PointerEvent(type, { pointerId: 1, clientX: x, clientY: 0, bubbles: true }),
+        );
+      };
+      pointer("pointerdown", 100);
+      pointer("pointermove", 104);
+      pointer("pointerup", 104);
+      frame().click();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(layer()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("has a close button with its own label, and Tab reaches it", async () => {
+    await opened();
+    const close = layer()!.querySelector<HTMLElement>(".wtl-close")!;
+    expect(close.getAttribute("aria-label")).toBe("Close full screen");
+    // A drawn cross centred by the layout, not a text glyph placed by font metrics.
+    expect(close.querySelector("svg")).not.toBeNull();
+    expect(close.textContent).toBe("");
+    expect(close.style.display).toBe("grid");
+    expect(close.style.padding).toBe("0px");
+    const range = controls().querySelector<HTMLElement>('input[type="range"]')!;
+    range.focus();
+    // The scrubber is the last control in the row: Tab goes on to the close button.
+    const event = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    range.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
   it("closes when the card leaves the page", async () => {
     const el = await opened();
     el.remove();

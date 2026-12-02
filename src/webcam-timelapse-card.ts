@@ -150,10 +150,12 @@ const FRAME_SETTLE_MS = 1500;
  * clock (~48 px) and the margins. Under 300 px the step buttons are
  * hidden and only the play button and the clock stay.
  */
+/** A pointer that moves less than this is still a tap, not a drag. */
+const TAP_SLOP_PX = 10;
+/** A trackpad pinch's wheel deltas are small; this makes it zoom like a mouse wheel. */
+const PINCH_WHEEL_GAIN = 8;
 /** Two taps on the full-screen picture closer together than this are a double tap. */
 const DOUBLE_TAP_MS = 300;
-/** Room the full-screen picture leaves below it: the caption and the time row. */
-const FULLSCREEN_CHROME_PX = 120;
 const TIME_ROW_CHROME_PX = 190;
 const TIME_ROW_CHROME_NARROW_PX = 110;
 
@@ -305,6 +307,8 @@ export class WebcamTimelapseCard extends LitElement {
   private readonly pointers = new Map<number, { x: number; y: number }>();
   /** The pointers moved since going down: what ends is a drag, not a tap. */
   private pointerMoved = false;
+  /** How far the pointers have moved since going down, in CSS pixels. */
+  private pointerTravel = 0;
   /** A single tap waiting to see whether a second one makes it a double tap. */
   private tapTimer: number | undefined;
   /** What the picture shows now: the src of the layer last revealed. */
@@ -1634,6 +1638,13 @@ export class WebcamTimelapseCard extends LitElement {
       justifyContent: "center",
       background: "rgba(0, 0, 0, 0.92)",
       cursor: "zoom-out",
+      // 100dvh, not 100vh: on phones 100vh is the viewport with the
+      // browser's toolbars hidden, which pushes the time row under them.
+      height: "100dvh",
+      boxSizing: "border-box",
+      padding:
+        "env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) " +
+        "env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px)",
     });
     // A fixed box the frame is fitted into, never the frame's own size:
     // a smaller copy is scaled up and a larger one down, so the picture
@@ -1642,8 +1653,11 @@ export class WebcamTimelapseCard extends LitElement {
     // so a pinch zooms the picture rather than the page.
     const frame = document.createElement("div");
     Object.assign(frame.style, {
-      width: "100vw",
-      height: `calc(100vh - ${FULLSCREEN_CHROME_PX}px)`,
+      // Whatever the caption and the time row leave: a fixed box for the
+      // layout, whatever the frame's own size.
+      width: "100%",
+      flex: "1 1 0",
+      minHeight: "0",
       overflow: "hidden",
       touchAction: "none",
       cursor: "zoom-in",
@@ -1668,19 +1682,27 @@ export class WebcamTimelapseCard extends LitElement {
     const close = document.createElement("button");
     close.type = "button";
     close.className = "wtl-close";
-    close.textContent = "\u00d7";
-    close.setAttribute("aria-label", this.t("export.close_video"));
+    // An SVG cross, not the × character: a glyph sits wherever the font's
+    // metrics put it, which on phones is visibly off centre.
+    close.innerHTML =
+      '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">' +
+      '<path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.5" ' +
+      'stroke-linecap="round" fill="none"/></svg>';
+    close.setAttribute("aria-label", this.t("actions.close_fullscreen"));
     Object.assign(close.style, {
       position: "absolute",
-      top: "max(8px, env(safe-area-inset-top))",
-      right: "8px",
+      top: "calc(8px + env(safe-area-inset-top, 0px))",
+      right: "calc(8px + env(safe-area-inset-right, 0px))",
       width: "44px",
       height: "44px",
       border: "0",
       borderRadius: "50%",
       background: "rgba(0, 0, 0, 0.5)",
       color: "#fff",
-      font: "28px/44px var(--ha-font-family-body, sans-serif)",
+      // No browser default padding, and the cross centred by the layout.
+      padding: "0",
+      display: "grid",
+      placeItems: "center",
       cursor: "pointer",
     });
     close.addEventListener("click", (event) => {
@@ -1690,6 +1712,7 @@ export class WebcamTimelapseCard extends LitElement {
     const caption = document.createElement("div");
     caption.dataset.wtl = "caption";
     Object.assign(caption.style, {
+      flex: "none",
       color: "#fff",
       font: "14px var(--ha-font-family-body, sans-serif)",
       padding: "8px",
@@ -1705,9 +1728,11 @@ export class WebcamTimelapseCard extends LitElement {
       (this.constructor as typeof WebcamTimelapseCard).elementStyles,
     );
     Object.assign(controls.style, {
-      width: "min(calc(100vw - 16px), 960px)",
+      width: "min(calc(100% - 16px), 960px)",
       boxSizing: "border-box",
       padding: "4px 8px",
+      marginBottom: "8px",
+      flex: "none",
       borderRadius: "var(--ha-card-border-radius, 12px)",
       background: "var(--card-background-color, #fff)",
       cursor: "default",
@@ -1717,6 +1742,9 @@ export class WebcamTimelapseCard extends LitElement {
     layer.append(frame, caption, controls, close);
     layer.addEventListener("click", this.closeFullscreen);
     layer.addEventListener("keydown", this.onFullscreenKey);
+    // The wheel over the caption or the row must not scroll the dashboard
+    // behind the modal layer.
+    layer.addEventListener("wheel", (event) => event.preventDefault(), { passive: false });
     document.body.append(layer);
     this.fullscreenLayer = layer;
     this.fullscreenControls = controls;
@@ -1776,11 +1804,16 @@ export class WebcamTimelapseCard extends LitElement {
   private onZoomWheel = (event: WheelEvent): void => {
     event.preventDefault();
     const { px, py, w, h } = this.framePoint(event.clientX, event.clientY);
-    this.setZoom(zoomAt(this.zoom, wheelFactor(event.deltaY, event.deltaMode), px, py, w, h));
+    // A trackpad pinch arrives as a wheel with ctrlKey and small deltas.
+    const delta = event.ctrlKey ? event.deltaY * PINCH_WHEEL_GAIN : event.deltaY;
+    this.setZoom(zoomAt(this.zoom, wheelFactor(delta, event.deltaMode), px, py, w, h));
   };
 
   private onZoomPointerDown = (event: PointerEvent): void => {
-    if (this.pointers.size === 0) this.pointerMoved = false;
+    if (this.pointers.size === 0) {
+      this.pointerMoved = false;
+      this.pointerTravel = 0;
+    }
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
   };
@@ -1789,7 +1822,10 @@ export class WebcamTimelapseCard extends LitElement {
     const before = this.pointers.get(event.pointerId);
     if (!before) return;
     const after = { x: event.clientX, y: event.clientY };
-    if (after.x !== before.x || after.y !== before.y) this.pointerMoved = true;
+    // A finger never lands perfectly still: only a move past the slop
+    // turns a tap into a drag.
+    this.pointerTravel += Math.hypot(after.x - before.x, after.y - before.y);
+    if (this.pointerTravel > TAP_SLOP_PX) this.pointerMoved = true;
     const others = [...this.pointers].filter(([id]) => id !== event.pointerId);
     this.pointers.set(event.pointerId, after);
     const { w, h } = this.framePoint(0, 0);
@@ -1844,11 +1880,15 @@ export class WebcamTimelapseCard extends LitElement {
     if (event.key === "Escape" || (event.key === "Enter" && !onControl)) {
       event.preventDefault();
       this.closeFullscreen();
-    } else if ((event.key === "+" || event.key === "=" || event.key === "-") && !onControl) {
+    } else if (
+      (event.key === "+" || event.key === "=" || event.key === "-") &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
       event.preventDefault();
       const { w, h } = this.framePoint(0, 0);
       this.setZoom(zoomAt(this.zoom, event.key === "-" ? 1 / 1.5 : 1.5, w / 2, h / 2, w, h));
-    } else if (event.key === "0" && !onControl) {
+    } else if (event.key === "0" && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       this.setZoom(NO_ZOOM);
     } else if (event.key === " " && !onControl) {
@@ -1860,12 +1900,16 @@ export class WebcamTimelapseCard extends LitElement {
     } else if (event.key === "Tab") {
       // The layer is modal: Tab cycles through its controls instead of
       // walking on through the dashboard hidden behind it.
+      // The focus sits inside ha-icon-button's own shadow root, so the
+      // control is found anywhere in the event's path, not as its target.
       const focusable = [
         ...(this.fullscreenControls?.shadowRoot?.querySelectorAll<HTMLElement>(
           "ha-icon-button, input",
         ) ?? []),
+        ...(this.fullscreenLayer?.querySelectorAll<HTMLElement>(".wtl-close") ?? []),
       ];
-      const at = focusable.indexOf(event.composedPath()[0] as HTMLElement);
+      const path = event.composedPath();
+      const at = focusable.findIndex((element) => path.includes(element));
       const next = event.shiftKey
         ? at <= 0
           ? focusable.length - 1

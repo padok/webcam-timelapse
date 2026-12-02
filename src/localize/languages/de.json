@@ -122,7 +122,8 @@
     "show_entity": "Details für {v} anzeigen",
     "hide_readings": "Messwerte ausblenden",
     "show_readings": "Messwerte einblenden",
-    "show_fullscreen": "Im Vollbild zeigen"
+    "show_fullscreen": "Im Vollbild zeigen",
+    "close_fullscreen": "Vollbild schließen"
   },
   "export": {
     "open": "Video exportieren",
