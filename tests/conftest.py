@@ -208,6 +208,32 @@ def mock_probe() -> Generator[AsyncMock]:
 
 
 @pytest.fixture(autouse=True)
+def no_wall_clock_capture(request: pytest.FixtureRequest) -> Generator[None]:
+    """Keep the real clock from capturing in the middle of a test.
+
+    A set-up entry arms its capture schedule on the wall-clock grid
+    (`async_track_time_change`, every ten minutes on the entry's capture
+    second). Left armed, a test that happens to run across that second gets
+    a capture it never asked for: a frame dated today, after which
+    retention, counted back from the newest frame, deletes every frame the
+    test wrote at GRID_T0. The export tests then fail with "There are no
+    stored frames in that time range", on one run in a few hundred.
+
+    So the schedule is never armed here. Tests that drive the schedule
+    themselves (with `freezer` and `async_fire_time_changed`) opt back in
+    with ``@pytest.mark.real_capture_schedule``.
+    """
+    if request.node.get_closest_marker("real_capture_schedule"):
+        yield
+        return
+    with patch(
+        "custom_components.webcam_timelapse.coordinator.async_track_time_change",
+        return_value=lambda: None,
+    ):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def no_deprecated_ha_api(
     request: pytest.FixtureRequest, caplog: pytest.LogCaptureFixture
 ) -> Generator[None]:

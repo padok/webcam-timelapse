@@ -31,6 +31,9 @@ from custom_components.webcam_timelapse.encode import ImageDecodeError
 
 from .conftest import fresh_result, make_entry, make_jpeg, setup_entry, unchanged_result
 
+# These tests drive the capture schedule themselves, on a frozen clock.
+pytestmark = pytest.mark.real_capture_schedule
+
 # A fixed point on the capture grid. Tests freeze the clock here BEFORE
 # setting the entry up, because async_track_time_change computes its next
 # fire time at registration — leaving the clock at the real "now" and then

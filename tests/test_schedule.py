@@ -73,6 +73,7 @@ async def test_a_window_across_midnight(hass: HomeAssistant) -> None:
     assert not is_active(hass, window, dt.datetime(2026, 8, 1, 12, 0, tzinfo=dt.UTC))
 
 
+@pytest.mark.real_capture_schedule
 async def test_ticks_outside_the_active_hours_capture_nothing(
     hass: HomeAssistant, mock_fetch: AsyncMock, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -121,6 +122,7 @@ async def test_follows_the_sun_at_the_home(hass: HomeAssistant) -> None:
     assert not is_active(hass, SUN, dt.datetime(2026, 8, 1, 22, 0, tzinfo=dt.UTC))
 
 
+@pytest.mark.real_capture_schedule
 async def test_ticks_at_night_capture_nothing_with_sunrise_to_sunset(
     hass: HomeAssistant, mock_fetch: AsyncMock, freezer: FrozenDateTimeFactory
 ) -> None:
