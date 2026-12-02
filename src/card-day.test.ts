@@ -490,6 +490,47 @@ describe("full screen", () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
+  const tab = (target: EventTarget, shiftKey: boolean): KeyboardEvent => {
+    const event = new KeyboardEvent("keydown", {
+      key: "Tab",
+      shiftKey,
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(event);
+    return event;
+  };
+  const firstControl = (): HTMLElement =>
+    controls().querySelector<HTMLElement>("ha-icon-button, input")!;
+
+  it("puts the focus on the first control when Tab wraps", async () => {
+    await opened();
+    const focus = vi.spyOn(firstControl(), "focus");
+    expect(tab(closeButton(), false).defaultPrevented).toBe(true);
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
+  it("wraps Shift+Tab from the first control to the close button", async () => {
+    await opened();
+    const focus = vi.spyOn(closeButton(), "focus");
+    expect(tab(firstControl(), true).defaultPrevented).toBe(true);
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
+  it("sends Shift+Tab on the layer itself to the close button", async () => {
+    await opened();
+    const focus = vi.spyOn(closeButton(), "focus");
+    expect(tab(layer()!, true).defaultPrevented).toBe(true);
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
+  it("leaves Shift+Tab between two controls to the browser", async () => {
+    await opened();
+    const range = controls().querySelector<HTMLElement>('input[type="range"]')!;
+    expect(tab(range, true).defaultPrevented).toBe(false);
+  });
+
   it("closes when the card leaves the page", async () => {
     const el = await opened();
     el.remove();
