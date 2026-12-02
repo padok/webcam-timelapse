@@ -2228,33 +2228,36 @@ export class WebcamTimelapseCard extends LitElement {
       event.preventDefault();
       this.stepBy(event.key === "ArrowLeft" ? -1 : 1);
     } else if (event.key === "Tab") {
-      // The layer is modal: Tab cycles through its controls instead of
-      // walking on through the dashboard hidden behind it.
-      // The focus sits inside ha-icon-button's own shadow root, so the
-      // control is found anywhere in the event's path, not as its target.
-      const focusable = [
-        ...(this.fullscreenControls?.shadowRoot?.querySelectorAll<HTMLElement>(
-          "ha-icon-button, input",
-        ) ?? []),
-        ...(this.fullscreenLayer
-          ?.querySelector('[data-wtl="close"]')
-          ?.shadowRoot?.querySelectorAll<HTMLElement>("ha-icon-button") ?? []),
-      ];
-      const path = event.composedPath();
-      const at = focusable.findIndex((element) => path.includes(element));
-      const next = event.shiftKey
-        ? at <= 0
-          ? focusable.length - 1
-          : null
-        : at === -1 || at === focusable.length - 1
-          ? 0
-          : null;
-      if (next !== null) {
-        event.preventDefault();
-        focusable[next]?.focus();
-      }
+      this.trapTab(event);
     }
   };
+
+  /**
+   * The layer is modal: Tab cycles through its controls instead of walking
+   * on through the dashboard hidden behind it. Only the wrap at either end
+   * is handled; between two controls the browser moves the focus.
+   */
+  private trapTab(event: KeyboardEvent): void {
+    // The focus sits inside ha-icon-button's own shadow root, so the
+    // control is found anywhere in the event's path, not as its target.
+    const focusable = [
+      ...(this.fullscreenControls?.shadowRoot?.querySelectorAll<HTMLElement>(
+        "ha-icon-button, input",
+      ) ?? []),
+      ...(this.fullscreenLayer
+        ?.querySelector('[data-wtl="close"]')
+        ?.shadowRoot?.querySelectorAll<HTMLElement>("ha-icon-button") ?? []),
+    ];
+    const path = event.composedPath();
+    // -1 when the focus is on the layer itself: that counts as both ends.
+    const at = focusable.findIndex((element) => path.includes(element));
+    const last = focusable.length - 1;
+    const atStart = at <= 0;
+    const atEnd = at === -1 || at === last;
+    if (event.shiftKey ? !atStart : !atEnd) return;
+    event.preventDefault();
+    focusable[event.shiftKey ? last : 0]?.focus();
+  }
 
   /** Bring the open full-screen layer up to the frame on the stage. */
   private updateFullscreen(): void {
