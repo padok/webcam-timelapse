@@ -175,7 +175,7 @@ const ASPECT_KEY = "webcam-timelapse:aspect:";
 function readAspect(camera: string): string | undefined {
   try {
     const stored = window.localStorage.getItem(ASPECT_KEY + camera);
-    return stored !== null && /^\d+ \/ \d+$/.test(stored) ? stored : undefined;
+    return stored !== null && /^[1-9]\d* \/ [1-9]\d*$/.test(stored) ? stored : undefined;
   } catch {
     return undefined;
   }
@@ -189,11 +189,21 @@ function storeAspect(camera: string, aspect: string): void {
   }
 }
 
-/** `width / height` in lowest terms, for the CSS aspect-ratio. */
+/**
+ * The stage's shape for a frame, as `width / height` in lowest terms for
+ * the CSS aspect-ratio, kept between square and 21:9. A portrait camera
+ * would otherwise make the stage taller than the screen on a full-width
+ * card, and a wide panorama too short for the controls drawn over it;
+ * beyond those limits the frame is letterboxed as before.
+ */
 export function aspectOf(width: number, height: number): string {
+  const w = Math.round(width);
+  const h = Math.round(height);
+  if (w < h) return "1 / 1";
+  if (w * 9 > h * 21) return "21 / 9";
   const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
-  const d = gcd(Math.round(width), Math.round(height)) || 1;
-  return `${Math.round(width) / d} / ${Math.round(height) / d}`;
+  const d = gcd(w, h) || 1;
+  return `${w / d} / ${h / d}`;
 }
 
 interface WindowWithCustomCards extends Window {
@@ -383,6 +393,9 @@ export class WebcamTimelapseCard extends LitElement {
     });
     this.speed = SPEEDS.includes(this.config.speed as never) ? this.config.speed : DEFAULT_SPEED;
     this.looping = readLoopChoice(this.config.camera_entity) ?? this.config.loop;
+    // Another camera (the editor can switch it) may share the frame size
+    // of the last one; forget it, so its first frame sets the shape again.
+    this.frameSize = null;
     this.applyAspect(readAspect(this.config.camera_entity));
     // Size the ring for the speed the card actually starts at. Left at the
     // 1x default it held four slots while the window asked for sixteen, so

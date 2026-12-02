@@ -39,7 +39,12 @@ describe("aspectOf", () => {
   it("reduces a frame size to lowest terms", () => {
     expect(aspectOf(3840, 2160)).toBe("16 / 9");
     expect(aspectOf(640, 480)).toBe("4 / 3");
-    expect(aspectOf(1000, 333)).toBe("1000 / 333");
+    expect(aspectOf(1000, 600)).toBe("5 / 3");
+  });
+
+  it("keeps the stage between square and 21:9", () => {
+    expect(aspectOf(1080, 1920)).toBe("1 / 1");
+    expect(aspectOf(3840, 1080)).toBe("21 / 9");
   });
 });
 
@@ -63,6 +68,17 @@ describe("the stage's shape", () => {
   it("ignores a stored value that is not a shape", () => {
     window.localStorage.setItem(KEY, "16/9; color: red");
     expect(aspect(card())).toBe("");
+    window.localStorage.setItem(KEY, "16 / 0");
+    expect(aspect(card())).toBe("");
+  });
+
+  it("takes the shape again for a new camera with the same frame size", () => {
+    const el = card();
+    el.noteFrameSize(3840, 2160);
+    el.setConfig({ type: `custom:${CARD_TAG}`, camera_entity: "camera.street" });
+    el.noteFrameSize(3840, 2160);
+    expect(aspect(el)).toBe("16 / 9");
+    expect(window.localStorage.getItem("webcam-timelapse:aspect:camera.street")).toBe("16 / 9");
   });
 
   it("ignores a frame without a size", () => {
