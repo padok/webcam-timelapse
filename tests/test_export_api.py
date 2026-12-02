@@ -6,6 +6,7 @@ callers actually touch.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -478,8 +479,15 @@ async def test_ws_cancel(
     )
     assert (await client.receive_json())["result"] == {"cancelled": True}
 
-    await hass.async_block_till_done(wait_background_tasks=True)
-    assert async_get_exporter(hass, entry_with_frames).status.state == "cancelled"
+    # The cancelled export still unwinds after the cancel has answered:
+    # ffmpeg is killed and the partial file deleted. async_block_till_done
+    # skips a task that is being cancelled, so on a busy machine it came
+    # back while that was still going on. Wait for the export itself.
+    exporter = async_get_exporter(hass, entry_with_frames)
+    async with asyncio.timeout(10):
+        while exporter.running:
+            await asyncio.sleep(0.01)
+    assert exporter.status.state == "cancelled"
     folder = media_dir / "webcam_timelapse" / "test_cam"
     assert not folder.exists() or list(folder.iterdir()) == []
 
