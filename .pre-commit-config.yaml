@@ -1,11 +1,11 @@
 # Local gate, run before the commit lands.
 #
-# The `rev:` values below are hand-synced to the EXACT `==` pins in
+# The ruff `rev:` below is hand-synced to the EXACT `==` pin in
 # requirements_test.txt. If they drift, the local hook lints with a different
 # ruleset than CI and "passes locally" stops meaning anything — which is
-# precisely why Dependabot is told to ignore these two repos (see
-# .github/dependabot.yml). Bump them together with requirements_test.txt or
-# not at all.
+# precisely why Dependabot is told to ignore that repo (see
+# .github/dependabot.yml). Bump it together with requirements_test.txt or
+# not at all. mypy needs no rev: its hook runs the venv's own mypy.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.6 # == requirements_test.txt
@@ -17,15 +17,21 @@ repos:
       # catch-up lands as one unreviewable diff.
       - id: ruff-format
 
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.4.1 # == requirements_test.txt
+  # mypy runs from the repo's venv, the one CONTRIBUTING sets up, so it checks
+  # against the Home Assistant that PHACC pins for the tests and CI. A
+  # mirrors-mypy env installs the newest Home Assistant instead, and building
+  # it inside a commit fails: habluetooth ships only an sdist for Python 3.14,
+  # and its poetry-core build breaks on the GIT_DIR that git exports to hooks.
+  # Whole package, like the gate and CI, so a change in one module is checked
+  # against its callers in the others.
+  - repo: local
     hooks:
       - id: mypy
-        args: [--strict, --ignore-missing-imports]
-        files: ^custom_components/webcam_timelapse/
-        additional_dependencies:
-          - homeassistant
-          - voluptuous
+        name: mypy --strict (the venv's)
+        entry: .venv/bin/mypy --strict --ignore-missing-imports custom_components/webcam_timelapse
+        language: system
+        files: ^custom_components/webcam_timelapse/.*\.py$
+        pass_filenames: false
 
   # Card side: Oxfmt + Oxlint + type-check, the same `vp check` CI runs.
   # A local hook rather than Vite+'s own `vp staged` / `.vite-hooks`: those

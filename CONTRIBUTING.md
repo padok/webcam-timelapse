@@ -158,7 +158,7 @@ npx vp test run --coverage --coverage.provider=v8 --coverage.reporter=text \
 
 | Package | Pin | Why |
 |---|---|---|
-| `ruff`, `mypy` | exact, `requirements_test.txt` | CI runs nightly; a floating linter turns the build red with no code change. The `rev:` in `.pre-commit-config.yaml` must match; check both tools when bumping either. |
+| `ruff`, `mypy` | exact, `requirements_test.txt` | CI runs nightly; a floating linter turns the build red with no code change. The ruff `rev:` in `.pre-commit-config.yaml` must match; the mypy hook runs `.venv/bin/mypy`, so it follows the pin by itself. |
 | `pytest-homeassistant-custom-component` | `>=` floor with a `<` cap | it tracks HA core; pinning it would freeze the HA version tested against |
 | `PyTurboJPEG` | exact, `requirements_test.txt` | not a dependency of the integration: `homeassistant.components.camera` imports `turbojpeg` at module level, and the test environment has no manifest-resolution step to install it. The pin equals what HA core's `camera` manifest requires, so the tests run the decoder users run, not the newest one. Dependabot is told to ignore it; raise it only when HA core does. |
 | `vite-plus` | exact, `package.json` | it decides what the committed bundle looks like; the `vite` override names the core it depends on |
