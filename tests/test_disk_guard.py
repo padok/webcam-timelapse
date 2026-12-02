@@ -205,6 +205,7 @@ async def test_the_total_cap(hass: HomeAssistant, two_cameras, disk: FakeDisk) -
         assert remaining_days(frames_dir) == ["2026-08-08", "2026-08-09", "2026-08-10"]
 
 
+@pytest.mark.real_capture_schedule
 async def test_stop_capture_holds_every_camera_until_there_is_room(
     hass: HomeAssistant,
     two_cameras,

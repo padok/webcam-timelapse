@@ -23,6 +23,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 from PIL import Image
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.webcam_timelapse import export, frame_store
 from custom_components.webcam_timelapse.const import (
@@ -66,6 +67,24 @@ async def exporter(
 def fed_bytes(result: dict[str, Any]) -> int:
     """How many bytes the stand-in ffmpeg was given."""
     return int(Path(result["path"]).read_bytes().removeprefix(b"bytes="))
+
+
+async def test_the_wall_clock_cannot_capture_during_a_test(
+    hass: HomeAssistant, exporter: VideoExporter
+) -> None:
+    """The frames the fixture wrote survive the next real capture second.
+
+    Fired on purpose here; before conftest's `no_wall_clock_capture`, a test
+    that ran across that second captured a frame dated today and retention
+    deleted the ones at T0 under it, one run in a few hundred.
+    """
+    async_fire_time_changed(hass, dt_util.utcnow() + dt.timedelta(hours=1))
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    result = await exporter.async_export(ExportOptions(timestamp=False))
+
+    assert result["frames"] == 6
+    assert (result["start"], result["end"]) == (T0, T0 + 5 * STEP)
 
 
 # --- the happy path -------------------------------------------------------
