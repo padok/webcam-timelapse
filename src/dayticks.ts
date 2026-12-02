@@ -231,6 +231,13 @@ export function dayTicks(
  */
 export const TIME_STEPS = [600, 900, 1800, 3600, 7200, 10800, 21600, 43200] as const;
 
+/**
+ * Spacings a clock label may take, in seconds: the marks' own, and four
+ * hours. Each divides the day, so labels fall on whole clock times
+ * (02:00, never 01:15) and repeat on every day of the window.
+ */
+const LABEL_STEPS = [600, 900, 1800, 3600, 7200, 10800, 14400, 21600, 43200] as const;
+
 /** Minimum pixels between adjacent marks before they read as a smear. */
 const MIN_TICK_PX = 9;
 /** Minimum pixels a "12:00" label needs to itself, including breathing room. */
@@ -302,16 +309,19 @@ export function timeTicks(
 
   // Which marks are eligible for a clock label, anchored to midnight so
   // the labelled times repeat day to day (always 06:00 and 18:00, never
-  // drifting to 05:00 on Tuesday).
+  // drifting to 05:00 on Tuesday): the finest whole clock step, made of
+  // whole marks, that leaves a label room. Every fifth mark of a
+  // 15-minute ruler would be 75 minutes: 00:00, 01:15, 02:30.
   //
   // Capped at 12 h, so a day always carries at least two clock labels. A
   // long window would otherwise push this to 24 h, leaving midnight as
   // the only eligible instant and the rest of the ruler a row of marks
   // with no times against them — exactly the question it exists to
   // answer, unanswered.
-  const pxPerTick = (interval / (end - t0)) * trackPx;
-  const labelEveryNth = Math.max(1, Math.ceil(MIN_TIME_LABEL_PX / pxPerTick));
-  const labelInterval = Math.min(43200, interval * labelEveryNth);
+  const pxPerSecond = trackPx / (end - t0);
+  const labelInterval =
+    LABEL_STEPS.find((step) => step % interval === 0 && step * pxPerSecond >= MIN_TIME_LABEL_PX) ??
+    43200;
 
   const ticks: TimeTick[] = [];
   const opening = secondsOfLocalDay(t0, timeZone) % interval;

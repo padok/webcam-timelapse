@@ -367,10 +367,8 @@ describe("timeTicks", () => {
     // midnight leaves 20:00 followed by 04:00 and one stride of double
     // width, which reads as a rendering fault rather than as a new day.
     //
-    // 700px picks a 4 h label interval, which divides the day evenly — so
-    // perfectly even spacing is a property the output really has here. At
-    // 2.5 h it would not be, and asserting it there would be testing the
-    // greedy thinner rather than the day boundary.
+    // 700px picks a 4 h label interval, which divides the day evenly, as
+    // every label interval now does.
     const index = spanning("2026-08-01T00:00:00Z", 2);
     const labelled = timeTicks(index, VIENNA, "de-AT", 700).filter((tick) => tick.label !== "");
     expect(labelled.map((tick) => tick.label)).toContain("00:00");
@@ -453,6 +451,29 @@ describe("timeTicks", () => {
           const gapPx = ((labelled[i]!.left - labelled[i - 1]!.left) / 100) * px;
           expect(gapPx).toBeGreaterThanOrEqual(45);
         }
+      }
+    }
+  });
+
+  it("labels whole clock times, never 01:15", () => {
+    // The labels used to step by the marks' spacing times however many
+    // marks a label needs: on a 15-minute ruler, every fifth mark, so
+    // 00:00, 01:15, 02:30 — and the greedy pass, meeting positions
+    // rounded to the frame grid, then kept every other one. A full-screen
+    // row of 770 px showed 01:15, 03:45, 06:15.
+    const steps = [600, 900, 1800, 3600, 7200, 10800, 14400, 21600, 43200];
+    for (const days of [1, 2, 14]) {
+      for (let px = 200; px <= 1400; px += 10) {
+        const index = spanning("2026-08-01T00:00:00Z", days);
+        const seconds = timeTicks(index, VIENNA, "de-AT", px)
+          .filter((tick) => tick.label !== "")
+          .map((tick) => secondsOfDayAt(index, tick.position));
+        const step = seconds
+          .slice(1)
+          .map((at, i) => (at - seconds[i]! + 86400) % 86400)
+          .reduce((min, gap) => (gap > 0 && gap < min ? gap : min), 43200);
+        expect(steps, `${days} d at ${px} px`).toContain(step);
+        for (const at of seconds) expect(at % step, `${days} d at ${px} px`).toBe(0);
       }
     }
   });
