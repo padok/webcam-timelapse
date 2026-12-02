@@ -142,6 +142,8 @@ Measured on a 1200×900 source scaled to 1024 px:
 
 Unless you set a storage folder, frames live in `config/.cache/webcam_timelapse/<entry_id>/`. Home Assistant skips that folder when it makes a backup, so a large archive won't bloat your backups.
 
+The card also asks for **smaller copies** of frames wider than it needs (640, 1280 or 1920 px). The 640 px copy is made when the frame is captured; the others are made once, the first time a card asks for them. All are kept in a `sizes/` folder next to the frames. Copies are deleted together with their frame, and count towards *Storage used*, *Maximum archive size* and the disk-space rule. An archive already limited to 1024 px only ever gets 640 px copies, about a quarter of the archive's size again; a camera stored at full 4K resolution gets the 640 px copy of every frame (roughly a tenth of the archive again) and the larger ones only for frames someone viewed.
+
 ## Entities
 
 Each camera creates one device with these entities:
@@ -305,6 +307,17 @@ entities_left:
 Sunrise and sunset are worked out from the latitude and longitude in your Home Assistant settings. Nothing is read from `sun.sun`, which publishes only the *next* sunrise and sunset and is often excluded from the recorder.
 
 The shading disappears when the bands get too fine. Thirty nights in thirty days is a band every few pixels, so a wide `graph_hours`, or an archive spanning months, draws no shading. Turning off `show_dayticks` leaves it on.
+
+### Sharp but light frames
+
+A frame from a 4K camera is 3840 px wide, and a phone that decodes one for every frame of playback stutters even when the frames come from its cache. So the card asks for a copy that fits the picture on the screen, the size it would scale the frame down to anyway:
+
+- A small copy shows first, at once, and the copy that fits the picture replaces it as soon as it has arrived. Nothing goes blank in between.
+- While you drag the scrubber, the card shows the copy that fills the picture's width, without the screen's extra pixel density: 640 px in a card on a phone, up to 1920 px full screen. It sharpens when you let go.
+- While the picture holds still, the card fetches the day's copies ahead (640 px in the card, the drag size full screen), so a first drag over the day finds them already there.
+- Playback uses the copy that fits, and the drag size above 4×, so the picture gets sharper when you stop. Full screen shows the frame as stored once it holds still.
+
+Nothing to set up. With an integration older than this card, the card asks for the frames as stored.
 
 ### Smoothing cloud flicker
 

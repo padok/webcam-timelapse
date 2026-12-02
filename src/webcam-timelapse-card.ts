@@ -96,6 +96,7 @@ import {
   EMPTY_INDEX,
   fadeDurationMs,
   FrameCache,
+  SMALL_FRAME_CACHE_SIZE,
   type FrameIndex,
   frameReadiness,
   hasFrames,
@@ -118,6 +119,15 @@ import {
   windowAround,
 } from "./overlay-history";
 import { extentOf, sparkline } from "./sparkline";
+import {
+  motionWidth,
+  rank,
+  sizedUrl,
+  targetWidth,
+  warmOrder,
+  type Width,
+  widthToShow,
+} from "./sizes";
 import { type NightBand, nightBands } from "./sun";
 import type { HomeAssistant, LovelaceCardEditor, WebcamTimelapseCardConfig } from "./types";
 import { formatExtent, formatSpan, prefersReducedMotion, safeImageUri } from "./utils";
@@ -133,6 +143,15 @@ import { versionBanner } from "./version-banner";
  * would take twenty minutes to play through.
  */
 const DEFAULT_SPEED = DEFAULTS.speed;
+
+/** Where a frame can come from: the camera's live picture, or the archive at a size. */
+interface FrameSource {
+  url: string;
+  archived: boolean;
+  /** The archived copy's width, `null` for the frame as stored (and the live picture). */
+  width: Width;
+}
+
 /** Ignore image loads while the thumb has moved within this window. */
 const SCRUB_QUIET_MS = 80;
 /**
@@ -364,6 +383,21 @@ export class WebcamTimelapseCard extends LitElement {
   private readonly frames = new FrameCache(
     (path) => this.hass?.fetchWithAuth?.(path) ?? Promise.reject(new Error("No hass")),
   );
+  /**
+   * The smallest copies, in their own larger cache: they are what a drag
+   * on the scrubber shows, and a day of them fits where a day of 4K frames
+   * would not. Kept apart so fetching sharp frames never evicts them.
+   */
+  private readonly smallFrames = new FrameCache(
+    (path) => this.hass?.fetchWithAuth?.(path) ?? Promise.reject(new Error("No hass")),
+    SMALL_FRAME_CACHE_SIZE,
+  );
+  /** Whether the scrubber thumb is moving; cleared once the drag settles. */
+  private scrubbing = false;
+  /** The window whose small copies were fetched ahead (`from-to`), so it is done once. */
+  private warmedWindow: string | undefined;
+  /** Bumped to stop a warm-up in flight: a new window, playback, or the card leaving. */
+  private warmToken = 0;
   private ring = new PrefetchRing(prefetchDepth(1));
   /**
    * Furthest grid position already handed to the prefetch ring.
@@ -400,6 +434,8 @@ export class WebcamTimelapseCard extends LitElement {
   private pendingPosition: number | undefined;
   /** Last position a swap actually painted, so repeats cost nothing. */
   private loadedPosition: number | undefined;
+  /** The size of the frame on screen; see sizes.ts. */
+  private shownWidth: Width | undefined;
   private resizeObserver?: ResizeObserver;
   private intersectionObserver?: IntersectionObserver;
   private visible = true;
@@ -480,6 +516,9 @@ export class WebcamTimelapseCard extends LitElement {
     this.intersectionObserver = new IntersectionObserver((entries) => {
       this.onScreen = entries.some((entry) => entry.isIntersecting);
       this.reconcilePlayback();
+      // A card painted below the fold skipped its fetch-ahead; scrolled
+      // into view, it starts it now.
+      if (this.loadedPosition !== undefined) this.warmWindow();
     });
     this.intersectionObserver.observe(this);
     this.resizeObserver = new ResizeObserver((entries) => {
@@ -504,7 +543,13 @@ export class WebcamTimelapseCard extends LitElement {
     if (this.indexTimer) window.clearTimeout(this.indexTimer);
     if (this.scrubSettle) window.clearTimeout(this.scrubSettle);
     this.ring.clear();
+    // A drag cut short by leaving the page never reaches its settle; back
+    // again, the picture must not stay at the motion size.
+    this.scrubbing = false;
+    this.warmToken++;
+    this.warmedWindow = undefined;
     this.frames.clear();
+    this.smallFrames.clear();
     this.unsubscribeExport();
     this.watching = false;
     this.closeFullscreen();
@@ -521,6 +566,7 @@ export class WebcamTimelapseCard extends LitElement {
     this.visible = document.visibilityState === "visible";
     this.reconcilePlayback();
     if (this.visible) void this.refreshIndex();
+    if (this.loadedPosition !== undefined) this.warmWindow();
   };
 
   /**
@@ -811,6 +857,10 @@ export class WebcamTimelapseCard extends LitElement {
     }
     this.playing = !this.playing;
     this.reconcilePlayback();
+    // Stopped: the frame playback left on screen may be a smaller size,
+    // and the fetch-ahead that playback stopped can carry on.
+    this.refineShown();
+    if (!this.playing) this.warmWindow();
   };
 
   /**
@@ -914,7 +964,7 @@ export class WebcamTimelapseCard extends LitElement {
     for (const source of candidates) {
       // An archived frame needs the access token an <img> cannot send, so
       // it arrives as an object URL. The live proxy carries its own token.
-      const url = source.archived ? await this.frames.get(source.url) : source.url;
+      const url = source.archived ? await this.cacheFor(source.width).get(source.url) : source.url;
       // Not fetched: the same as a 404, so on to the next source.
       if (url === null) continue;
       // Resolved against the same base the browser will use, so it can be
@@ -978,10 +1028,18 @@ export class WebcamTimelapseCard extends LitElement {
       this.useLayerA = !this.useLayerA;
       this.shownSrc = incoming.src;
       this.updateFullscreen();
-      this.noteFrameSize(incoming.naturalWidth, incoming.naturalHeight);
+      // The stored frame's size, which a copy on screen does not show.
+      const stored = this.index.frame_size;
+      if (stored) this.noteFrameSize(stored[0], stored[1]);
+      else if (source.width === null) {
+        this.noteFrameSize(incoming.naturalWidth, incoming.naturalHeight);
+      }
       this.loadedPosition = position;
+      this.shownWidth = source.width;
       this.frameError = undefined;
       this.requestUpdate();
+      this.refineShown();
+      this.warmWindow();
       return;
     }
 
@@ -1088,17 +1146,160 @@ export class WebcamTimelapseCard extends LitElement {
    * included as a fallback because it is the source this card actually
    * guarantees — it is on disk by definition.
    */
-  private frameSources(position: number): { url: string; archived: boolean }[] {
-    const sources: { url: string; archived: boolean }[] = [];
+  private frameSources(position: number): FrameSource[] {
+    const sources: FrameSource[] = [];
     const live = safeImageUri(
       this.hass?.states[this.config!.camera_entity]?.attributes.entity_picture as
         | string
         | undefined,
     );
-    if (position >= this.index.count - 1 && live) sources.push({ url: live, archived: false });
+    if (position >= this.index.count - 1 && live) {
+      sources.push({ url: live, archived: false, width: null });
+    }
     const archived = urlAt(this.index, position);
-    if (archived) sources.push({ url: archived, archived: true });
+    if (archived) {
+      // The sharpest size already here, up to what the picture needs; the
+      // smallest when none is, because it arrives quickest. refineShown
+      // swaps in the sharper one once it has arrived.
+      const width = widthToShow(
+        this.index.sizes ?? [],
+        this.frameWidth,
+        (candidate) => this.cacheFor(candidate).has(sizedUrl(archived, candidate)),
+        (candidate) => this.cacheFor(candidate).requested(sizedUrl(archived, candidate)),
+      );
+      sources.push({ url: sizedUrl(archived, width), archived: true, width });
+      // The frame as stored, when its copy cannot be had (a full disk the
+      // server could not write it to): a slower frame beats a missing one.
+      if (width !== null) sources.push({ url: archived, archived: true, width: null });
+    }
     return sources;
+  }
+
+  /**
+   * The size the picture should end up at: what fits it on screen,
+   * smaller during fast playback, the frame as stored in full screen.
+   */
+  private get frameWidth(): Width {
+    return targetWidth({
+      sizes: this.index.sizes ?? [],
+      cssPixels: this.pictureCssWidth,
+      pixelRatio: window.devicePixelRatio || 1,
+      playing: this.playing,
+      speed: this.speed,
+      fullscreen: this.showingFullscreen,
+      scrubbing: this.scrubbing,
+    });
+  }
+
+  /**
+   * How wide the picture is on screen in CSS pixels. In the card it spans
+   * the card (trackWidth is the card less its padding); full screen, it is
+   * the window's width or, for a frame wider than the window's shape, the
+   * height times the frame's shape, whichever limit `contain` hits first.
+   */
+  private get pictureCssWidth(): number {
+    if (!this.showingFullscreen) return this.trackWidth + 24;
+    const [width, height] = this.frameSize ?? [16, 9];
+    return Math.min(window.innerWidth, ((window.innerHeight - 40) * width) / height);
+  }
+
+  /** The smallest copies have a cache of their own; every other size shares one. */
+  private cacheFor(width: Width): FrameCache {
+    return width !== null && (width === this.index.sizes?.[0] || width === this.warmWidth)
+      ? this.smallFrames
+      : this.frames;
+  }
+
+  /**
+   * The size fetched ahead: the smallest copy in the card, and in full
+   * screen the size a drag there shows (1920 on a laptop), so dragging
+   * full screen is as sharp as the screen asks from the first pass.
+   */
+  private get warmWidth(): Width {
+    const sizes = this.index.sizes ?? [];
+    if (sizes.length === 0) return null;
+    return this.showingFullscreen ? motionWidth(sizes, this.pictureCssWidth) : sizes[0]!;
+  }
+
+  /** Whether the frame is shown full screen, where it is sharpened up to the frame as stored. */
+  private get showingFullscreen(): boolean {
+    return this.fullscreenLayer !== undefined;
+  }
+
+  /**
+   * Swap the frame on screen for a sharper size once that has arrived,
+   * while the picture holds still. During playback the next frame comes
+   * along anyway, at the size playback asks for.
+   */
+  private refineShown(): void {
+    const position = this.loadedPosition;
+    const target = this.frameWidth;
+    if (
+      position === undefined ||
+      this.playing ||
+      this.shownWidth === undefined ||
+      rank(this.shownWidth) >= rank(target)
+    ) {
+      return;
+    }
+    void this.refine(position, target);
+  }
+
+  private async refine(position: number, width: Width): Promise<void> {
+    const archived = urlAt(this.index, position);
+    if (!archived) return;
+    const src = await this.cacheFor(width).get(sizedUrl(archived, width));
+    if (src === null || this.position !== position || this.playing) return;
+    // Decoded off screen first, so the swap that follows only paints it:
+    // the sharper frame fades in over the softer one, never over a blank.
+    const image = new Image();
+    image.src = src;
+    await image.decode().catch(() => undefined);
+    if (this.position !== position || this.playing) return;
+    void this.swapInFrame();
+  }
+
+  /**
+   * While the picture holds still, fetch the small copies of the window
+   * on screen (the day, with the day timeline), nearest the playhead
+   * first, two at a time. A first drag then shows frames already here
+   * instead of waiting on the server for each step: measured on a Home
+   * Assistant Yellow, an uncached frame took up to three seconds. Once
+   * per window; playback, a drag, a hidden tab or the card scrolling away
+   * stops it, and it picks up again the next time a frame is painted.
+   */
+  private warmWindow(): void {
+    const small = this.warmWidth;
+    if (small === null || this.playing || this.scrubbing || !this.visible || !this.onScreen) {
+      return;
+    }
+    const { from, to } = this.window;
+    const key = `${from}-${to}@${small}`;
+    if (this.warmedWindow === key) return;
+    this.warmedWindow = key;
+    const token = ++this.warmToken;
+    const index = this.index;
+    const order = warmOrder(from, to, this.position, (position) => this.present[position] !== 0);
+    const idle = (): boolean =>
+      token === this.warmToken &&
+      this.index === index &&
+      !this.playing &&
+      !this.scrubbing &&
+      this.visible &&
+      this.onScreen;
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < order.length && idle()) {
+        const url = urlAt(index, order[next++]!);
+        if (url) await this.smallFrames.get(sizedUrl(url, small));
+      }
+    };
+    void Promise.all([worker(), worker()]).then(() => {
+      // Stopped early: let the next painted frame start it again.
+      if (next < order.length && this.warmedWindow === key && token === this.warmToken) {
+        this.warmedWindow = undefined;
+      }
+    });
   }
 
   private prefetchAhead(): void {
@@ -1112,12 +1313,17 @@ export class WebcamTimelapseCard extends LitElement {
       this.cadence.stride,
       this.prefetchedThrough,
     );
+    // At the size playback shows, so the frames it reaches are the ones
+    // already fetched.
+    const width = this.frameWidth;
     for (const target of targets) {
       const url = urlAt(this.index, target);
       if (url) {
-        void this.frames.get(url).then((src) => {
-          if (src) this.ring.prefetch(src);
-        });
+        void this.cacheFor(width)
+          .get(sizedUrl(url, width))
+          .then((src) => {
+            if (src) this.ring.prefetch(src);
+          });
       }
       // Advance even when the URL could not be built, so a frame that
       // cannot be addressed is not retried on every tick forever.
@@ -1157,6 +1363,7 @@ export class WebcamTimelapseCard extends LitElement {
   private scrubTo(position: number): void {
     this.position = position;
     this.pendingPosition = position;
+    this.scrubbing = true;
 
     const now = performance.now();
     if (now - this.lastScrubAt >= SCRUB_QUIET_MS) {
@@ -1169,7 +1376,7 @@ export class WebcamTimelapseCard extends LitElement {
     if (this.scrubSettle) window.clearTimeout(this.scrubSettle);
     this.scrubSettle = window.setTimeout(() => {
       this.scrubSettle = undefined;
-      this.loadPendingPosition();
+      this.settleScrub();
     }, SCRUB_QUIET_MS);
   }
 
@@ -1195,8 +1402,19 @@ export class WebcamTimelapseCard extends LitElement {
     if (this.scrubSettle) window.clearTimeout(this.scrubSettle);
     this.scrubSettle = undefined;
     this.pendingPosition = Number((event.target as HTMLInputElement).value);
-    this.loadPendingPosition();
+    this.settleScrub();
   };
+
+  /**
+   * The drag has stopped: show the frame under the thumb, and sharpen it.
+   * The frame may already be up at the small size, which the load skips as
+   * a repeat, so the sharpening is asked for here as well.
+   */
+  private settleScrub(): void {
+    this.scrubbing = false;
+    this.loadPendingPosition();
+    this.refineShown();
+  }
 
   private jumpToNow = (): void => {
     this.playing = false;
@@ -1810,6 +2028,11 @@ export class WebcamTimelapseCard extends LitElement {
     this.fullscreenControls = controls;
     this.fullscreenFrame = frame;
     this.zoom = NO_ZOOM;
+    // Full screen is worth the frame as stored; it replaces the copy on
+    // screen once it has arrived, as the picture's own sharpening does.
+    this.refineShown();
+    // And the day at the size a drag there shows.
+    this.warmWindow();
     this.updateFullscreen();
     this.renderFullscreenControls();
     layer.focus();

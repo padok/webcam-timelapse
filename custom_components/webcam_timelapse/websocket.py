@@ -26,8 +26,25 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
-from .const import CARD_VERSION, DOMAIN, FRAME_EXTENSION, FRAMES_URL_BASE
+from .const import (
+    CARD_VERSION,
+    DOMAIN,
+    FRAME_EXTENSION,
+    FRAME_SIZES,
+    FRAMES_URL_BASE,
+)
 from .export import EXPORT_FIELDS, ExportError, ExportOptions, async_get_exporter
+
+
+def useful_sizes(frame_size: tuple[int, int] | None, max_width: int) -> list[int]:
+    """The copy widths worth offering: narrower than the frames and their limit."""
+    return [
+        size
+        for size in FRAME_SIZES
+        if (frame_size is None or size < frame_size[0])
+        and (max_width <= 0 or size < max_width)
+    ]
+
 
 WS_TYPE_INDEX = f"{DOMAIN}/index"
 WS_TYPE_LUMA = f"{DOMAIN}/luma"
@@ -150,6 +167,17 @@ async def websocket_index(
             "retention_days": coordinator.data["retention_days"],
             "online": coordinator.data["online"],
             "newest_slot": coordinator.data["newest_slot"],
+            # Widths `?w=` serves smaller copies at, only those narrower
+            # than the stored frames and the archive's own width limit: any
+            # other is the frame as stored under a second URL. A card that
+            # finds no `sizes` (an older integration) asks for the frames as
+            # stored.
+            "sizes": useful_sizes(coordinator.frame_size, coordinator.max_width),
+            # The stored frames' size, for the export panel: the card may
+            # only ever load the smaller copies.
+            "frame_size": list(coordinator.frame_size)
+            if coordinator.frame_size
+            else None,
         },
     )
 

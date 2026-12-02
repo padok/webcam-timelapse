@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import zlib
 from collections.abc import Callable, Mapping
@@ -48,11 +49,12 @@ from .const import (
     DEFAULT_QUALITY,
     DEFAULT_RETENTION_DAYS,
     DOMAIN,
+    FRAME_SIZES,
     STORAGE_SUBDIR,
 )
 from .disk_guard import disk_usage, get_guard
 from .disk_policy import gb_to_bytes, prune_to_size
-from .encode import ImageDecodeError, encode_webp, measure_luma
+from .encode import ImageDecodeError, encode_webp, image_size, measure_luma
 from .lights import CaptureLights, lights_mode, lights_window
 from .schedule import active_hours, is_active
 
@@ -157,6 +159,11 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Live-capture state
         self.last_frame: bytes | None = None
         self.last_frame_slot: int | None = None
+        #: Width and height of the newest stored frame, for the card's export
+        #: panel and its choice of sizes: the card itself may only ever see
+        #: the smaller copies. Read from the newest frame once, then kept up
+        #: to date by every capture.
+        self.frame_size: tuple[int, int] | None = None
         self._validators = CacheValidators()
         self._last_digest: str | None = None
         self._frozen_ticks = 0
@@ -444,14 +451,37 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     translation_placeholders={"error": str(err)},
                 ) from err
 
+            small = FRAME_SIZES[0]
+            raw = result.raw
+
             def _persist() -> None:
                 frame_store.write_frame(self.frames_dir, slot, frame.data)
                 frame_store.append_luma(self.frames_dir, slot, frame.luma)
+                # The smallest copy is what a drag on the card's scrubber
+                # shows. Made now, from the image already in memory, it is
+                # there before anyone scrubs; the frame view would otherwise
+                # make it on the first request, which on a small board takes
+                # longer than the card's whole budget for a frame. Larger
+                # copies stay on request: they are asked for one at a time.
+                if frame.width > small:
+                    try:
+                        copy = encode_webp(raw, small, self.quality)
+                        sized = frame_store.write_sized(
+                            self.frames_dir, slot, small, copy.data
+                        )
+                        # The disk-space rule runs on other threads: a frame
+                        # pruned while its copy was encoded takes the copy
+                        # with it, as the frame view's copies do.
+                        if not frame_store.frame_path(self.frames_dir, slot).is_file():
+                            sized.unlink(missing_ok=True)
+                    except (ImageDecodeError, OSError) as err:
+                        _LOGGER.debug("No %s px copy of slot %s: %s", small, slot, err)
 
             await self.hass.async_add_executor_job(_persist)
 
             self.last_frame = frame.data
             self.last_frame_slot = slot
+            self.frame_size = (frame.width, frame.height)
             return True
 
     # ------------------------------------------------------------------
@@ -537,6 +567,12 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     len(off_grid),
                     self.interval_minutes,
                 )
+
+            if self.frame_size is None and slots:
+                raw = frame_store.read_frame(self.frames_dir, slots[-1])
+                if raw is not None:
+                    with contextlib.suppress(ImageDecodeError):
+                        self.frame_size = image_size(raw)
 
             return {
                 "index": frame_store.build_index(slots, self.step),

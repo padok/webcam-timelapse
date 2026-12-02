@@ -24,6 +24,18 @@ export interface FrameIndex {
   retention_days: number;
   online: boolean;
   newest_slot: number | null;
+  /**
+   * Widths the frame view serves smaller copies at (`?w=`), smallest
+   * first. Absent from an integration that has none: the card then asks
+   * for every frame as stored.
+   */
+  sizes?: number[];
+  /**
+   * Width and height of the frames as stored, for the export panel: the
+   * card may only ever load the smaller copies. Absent from an older
+   * integration, null before the first frame.
+   */
+  frame_size?: [number, number] | null;
 }
 
 export const EMPTY_INDEX: FrameIndex = {
@@ -105,6 +117,14 @@ export function hasFrames(index: FrameIndex): boolean {
 const FRAME_CACHE_SIZE = 48;
 
 /**
+ * Smallest copies (`?w=640`) the card keeps fetched: two days at ten-minute
+ * capture with room to spare, so scrubbing back over a day shows frames it
+ * already has. A 640 px copy is 20-60 KB, so this is about 6-20 MB, where
+ * the same count of 4K frames would be well over 100 MB.
+ */
+export const SMALL_FRAME_CACHE_SIZE = 320;
+
+/**
  * Archived frames as `blob:` URLs, fetched through the authenticated view.
  *
  * The frame view requires an access token and an `<img>` cannot send one,
@@ -120,6 +140,8 @@ const FRAME_CACHE_SIZE = 48;
  */
 export class FrameCache {
   private readonly entries = new Map<string, Promise<string | null>>();
+  /** Paths whose fetch has succeeded and is still held. */
+  private readonly arrived = new Set<string>();
 
   constructor(
     private readonly fetchFrame: (path: string) => Promise<Response>,
@@ -136,7 +158,10 @@ export class FrameCache {
       return cached;
     }
     const pending: Promise<string | null> = this.load(path).then((url) => {
-      if (url === null && this.entries.get(path) === pending) this.entries.delete(path);
+      if (this.entries.get(path) === pending) {
+        if (url === null) this.entries.delete(path);
+        else this.arrived.add(path);
+      }
       return url;
     });
     this.entries.set(path, pending);
@@ -144,10 +169,24 @@ export class FrameCache {
     return pending;
   }
 
+  /**
+   * Whether the frame at `path` has arrived and is held, without asking for
+   * it: the picture shows the sharpest size it already has.
+   */
+  has(path: string): boolean {
+    return this.arrived.has(path);
+  }
+
+  /** Whether the frame at `path` has been asked for and is held or on its way. */
+  requested(path: string): boolean {
+    return this.entries.has(path);
+  }
+
   /** Revokes every URL, the ones the layers show included: for when the card leaves the page. */
   clear(): void {
     for (const url of this.entries.values()) revokeWhenSettled(url);
     this.entries.clear();
+    this.arrived.clear();
   }
 
   private async load(path: string): Promise<string | null> {
@@ -164,6 +203,7 @@ export class FrameCache {
     for (const [path, url] of this.entries) {
       if (this.entries.size <= this.capacity) return;
       this.entries.delete(path);
+      this.arrived.delete(path);
       revokeWhenSettled(url);
     }
   }

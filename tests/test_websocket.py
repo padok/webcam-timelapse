@@ -11,6 +11,7 @@ from custom_components.webcam_timelapse.const import CARD_VERSION, FRAMES_URL_BA
 from custom_components.webcam_timelapse.websocket import (
     WS_TYPE_CARD_VERSION,
     WS_TYPE_INDEX,
+    useful_sizes,
 )
 
 from .conftest import make_entry, setup_entry
@@ -72,6 +73,10 @@ async def test_index_describes_gaps(
     assert result["count"] == 5
     assert result["gaps"] == [[2, 2]]
     assert result["newest_slot"] == t0 + 4 * 600
+    # The widths the frame view makes useful smaller copies at; these frames
+    # are not images, so their size is unknown and only the width limit counts.
+    assert result["sizes"] == useful_sizes(None, coordinator.max_width)
+    assert result["frame_size"] is None
     assert result["retention_days"] == 14
     assert result["online"] is True
 
