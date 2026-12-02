@@ -348,14 +348,34 @@ describe("frame sizes", () => {
     expect((el as unknown as { frameSize: [number, number] }).frameSize).toEqual([3840, 2160]);
   });
 
-  it("fetches the day ahead at the full-screen drag size once full screen opens", async () => {
+  it("fetches only small copies ahead, full screen too", async () => {
     const el = await mount();
     const newest = COUNT - 1;
     await net.answer(frame(newest, 640));
     await net.answer(frame(newest, 1280));
     root(el).querySelector<HTMLElement>(".layers")!.click();
     await flush();
-    // happy-dom's window is 1024 x 768: a drag full screen shows 1280.
-    expect(net.requested).toContain(frame(newest - 1, 1280));
+    // A larger copy fetched ahead would have the server make a day of
+    // them; only the frame on screen is asked for at a larger size.
+    const ahead = net.requested.filter((path) => !path.startsWith(frame(newest)));
+    expect(ahead.length).toBeGreaterThan(0);
+    for (const path of ahead) expect(path).toMatch(/\?w=640$/);
+  });
+
+  it("fetches nothing ahead when the browser asks to save data", async () => {
+    // An own property over happy-dom's navigator, which has no connection.
+    Object.defineProperty(navigator, "connection", {
+      value: { saveData: true },
+      configurable: true,
+    });
+    try {
+      const el = await mount();
+      const newest = COUNT - 1;
+      await net.answer(frame(newest, 640));
+      await el.updateComplete;
+      expect(net.requested.filter((path) => !path.startsWith(frame(newest)))).toEqual([]);
+    } finally {
+      Reflect.deleteProperty(navigator, "connection");
+    }
   });
 });

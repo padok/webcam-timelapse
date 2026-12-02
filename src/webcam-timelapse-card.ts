@@ -119,15 +119,7 @@ import {
   windowAround,
 } from "./overlay-history";
 import { extentOf, sparkline } from "./sparkline";
-import {
-  motionWidth,
-  rank,
-  sizedUrl,
-  targetWidth,
-  warmOrder,
-  type Width,
-  widthToShow,
-} from "./sizes";
+import { rank, sizedUrl, targetWidth, warmOrder, type Width, widthToShow } from "./sizes";
 import { type NightBand, nightBands } from "./sun";
 import type { HomeAssistant, LovelaceCardEditor, WebcamTimelapseCardConfig } from "./types";
 import { formatExtent, formatSpan, prefersReducedMotion, safeImageUri } from "./utils";
@@ -164,19 +156,21 @@ const SCRUB_QUIET_MS = 80;
  * genuinely dead source still reports itself.
  */
 const FRAME_SETTLE_MS = 1500;
-/**
- * What the time row takes besides the scrubber: ‹ ▶ › (124 px), the
- * clock (~48 px) and the margins. Under 300 px the step buttons are
- * hidden and only the play button and the clock stay.
- */
 /** A pointer that moves less than this is still a tap, not a drag. */
 const TAP_SLOP_PX = 10;
 /** A trackpad pinch's wheel deltas are small; this makes it zoom like a mouse wheel. */
 const PINCH_WHEEL_GAIN = 8;
 /** Two taps on the full-screen picture closer together than this are a double tap. */
 const DOUBLE_TAP_MS = 300;
+/**
+ * What the time row takes besides the scrubber: ‹ ▶ › (124 px), the
+ * clock (~48 px) and the margins. Under 300 px the step buttons are
+ * hidden and only the play button and the clock stay.
+ */
 const TIME_ROW_CHROME_PX = 190;
 const TIME_ROW_CHROME_NARROW_PX = 110;
+/** The card's padding on both sides together: the track is the card less this. */
+const CARD_INSET_PX = 24;
 
 const LOOP_KEY = "webcam-timelapse:loop:";
 
@@ -197,6 +191,16 @@ function storeLoopChoice(camera: string, loop: boolean): void {
   } catch {
     // Not remembered, which only costs the viewer one tap next time.
   }
+}
+
+/**
+ * Whether the browser asks to save data (a phone on a metered plan): then
+ * the card fetches no frames ahead, a day of which is several megabytes.
+ */
+function savingData(): boolean {
+  return (
+    (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true
+  );
 }
 
 const ASPECT_KEY = "webcam-timelapse:aspect:";
@@ -359,6 +363,9 @@ export class WebcamTimelapseCard extends LitElement {
   private fullscreenLayer: HTMLElement | undefined;
   /** The card's time row inside the full-screen layer, in a shadow root of its own. */
   private fullscreenControls: HTMLElement | undefined;
+  /** The full-screen time row's width, for spacing its ruler; 0 until measured. */
+  private fullscreenRowWidth = 0;
+  private fullscreenResize: ResizeObserver | undefined;
   /** The full-screen picture's box, which clips the zoomed frame. */
   private fullscreenFrame: HTMLElement | undefined;
   /** Zoom and pan of the full-screen picture; see zoom.ts. */
@@ -392,6 +399,8 @@ export class WebcamTimelapseCard extends LitElement {
     (path) => this.hass?.fetchWithAuth?.(path) ?? Promise.reject(new Error("No hass")),
     SMALL_FRAME_CACHE_SIZE,
   );
+  /** The stage's shape as width and height, for getCardSize(); see applyAspect(). */
+  private stageAspect: [number, number] = [4, 3];
   /** Whether the scrubber thumb is moving; cleared once the drag settles. */
   private scrubbing = false;
   /** The window whose small copies were fetched ahead (`from-to`), so it is done once. */
@@ -420,7 +429,7 @@ export class WebcamTimelapseCard extends LitElement {
    */
   private readonly swaps = new Coalescer(() => this.performSwap());
   private gains: Float32Array = new Float32Array(0);
-  private rulerCache?: { key: string; days: DayTick[]; times: TimeTick[] };
+  private rulerCache: { key: string; days: DayTick[]; times: TimeTick[] }[] = [];
   private autoplayPending = true;
 
   @query("img.layer.a") private layerA?: HTMLImageElement;
@@ -447,6 +456,7 @@ export class WebcamTimelapseCard extends LitElement {
     if (!config?.camera_entity) {
       throw new Error(localize("error.no_camera", this.hass?.locale?.language));
     }
+    const camera = this.config?.camera_entity;
     this.config = normaliseConfig({
       ...config,
       // Drop malformed rows rather than crashing render on a hand-edited
@@ -458,10 +468,14 @@ export class WebcamTimelapseCard extends LitElement {
     });
     this.speed = SPEEDS.includes(this.config.speed as never) ? this.config.speed : DEFAULT_SPEED;
     this.looping = readLoopChoice(this.config.camera_entity) ?? this.config.loop;
-    // Another camera (the editor can switch it) may share the frame size
-    // of the last one; forget it, so its first frame sets the shape again.
-    this.frameSize = null;
-    this.applyAspect(readAspect(this.config.camera_entity));
+    if (this.config.camera_entity !== camera) {
+      // Another camera (the editor can switch it) may share the frame size
+      // of the last one; forget it, so its first frame sets the shape
+      // again. Any other change keeps it: the frame on screen is not
+      // loaded again, and the export panel needs its size.
+      this.frameSize = null;
+      this.applyAspect(readAspect(this.config.camera_entity));
+    }
     // Size the ring for the speed the card actually starts at. Left at the
     // 1x default it held four slots while the window asked for sixteen, so
     // three quarters of every prefetch was dropped the moment it was
@@ -486,10 +500,13 @@ export class WebcamTimelapseCard extends LitElement {
   getCardSize(): number {
     // Masonry balances its columns with this, and HA starts a card at
     // this many rows (capped at 8) when "Fit height to content" is turned
-    // off. Measured in a 525 px column, 2026-11-01: the 4:3 stage plus
-    // the timeline is 478 px, 50 px to the unit (the archive timeline);
-    // the name row (a title, or show_name) adds one unit.
-    return this.config?.title || this.config?.show_name ? 11 : 10;
+    // off. Measured in a 525 px column, 2026-11-01: a 4:3 stage (394 px)
+    // plus the timeline (84 px) is 478 px, 50 px to the unit (the archive
+    // timeline); the name row (a title, or show_name) adds one unit. The
+    // stage takes the camera's shape, so its height is worked out from it.
+    const [width, height] = this.stageAspect;
+    const units = Math.ceil(((525 * height) / width + 84) / 50);
+    return units + (this.config?.title || this.config?.show_name ? 1 : 0);
   }
 
   getGridOptions(): Record<string, unknown> {
@@ -523,7 +540,7 @@ export class WebcamTimelapseCard extends LitElement {
     this.intersectionObserver.observe(this);
     this.resizeObserver = new ResizeObserver((entries) => {
       const width = entries[0]?.contentRect.width;
-      if (width) this.trackWidth = width - 24;
+      if (width) this.trackWidth = width - CARD_INSET_PX;
     });
     this.resizeObserver.observe(this);
     // A dashboard view that is navigated away from and back re-attaches
@@ -1193,32 +1210,32 @@ export class WebcamTimelapseCard extends LitElement {
 
   /**
    * How wide the picture is on screen in CSS pixels. In the card it spans
-   * the card (trackWidth is the card less its padding); full screen, it is
-   * the window's width or, for a frame wider than the window's shape, the
-   * height times the frame's shape, whichever limit `contain` hits first.
+   * the card (trackWidth is the card less its padding); full screen, it
+   * is the picture box's width or its height times the frame's shape,
+   * whichever limit `contain` hits first, times the zoom.
    */
   private get pictureCssWidth(): number {
-    if (!this.showingFullscreen) return this.trackWidth + 24;
+    if (!this.showingFullscreen) return this.trackWidth + CARD_INSET_PX;
     const [width, height] = this.frameSize ?? [16, 9];
-    return Math.min(window.innerWidth, ((window.innerHeight - 40) * width) / height);
+    const box = this.fullscreenFrame?.getBoundingClientRect();
+    const boxWidth = box?.width || window.innerWidth;
+    const boxHeight = box?.height || window.innerHeight;
+    return Math.min(boxWidth, (boxHeight * width) / height) * this.zoom.scale;
   }
 
   /** The smallest copies have a cache of their own; every other size shares one. */
   private cacheFor(width: Width): FrameCache {
-    return width !== null && (width === this.index.sizes?.[0] || width === this.warmWidth)
-      ? this.smallFrames
-      : this.frames;
+    return width !== null && width === this.warmWidth ? this.smallFrames : this.frames;
   }
 
   /**
-   * The size fetched ahead: the smallest copy in the card, and in full
-   * screen the size a drag there shows (1920 on a laptop), so dragging
-   * full screen is as sharp as the screen asks from the first pass.
+   * The size fetched ahead: the smallest copy, full screen too. It is made
+   * at capture; a larger one is made on the first request, so fetching a
+   * day of them ahead would have the server make, and keep, a day of them.
+   * A drag full screen shows the small copy until the larger one is here.
    */
   private get warmWidth(): Width {
-    const sizes = this.index.sizes ?? [];
-    if (sizes.length === 0) return null;
-    return this.showingFullscreen ? motionWidth(sizes, this.pictureCssWidth) : sizes[0]!;
+    return this.index.sizes?.[0] ?? null;
   }
 
   /** Whether the frame is shown full screen, where it is sharpened up to the frame as stored. */
@@ -1270,7 +1287,14 @@ export class WebcamTimelapseCard extends LitElement {
    */
   private warmWindow(): void {
     const small = this.warmWidth;
-    if (small === null || this.playing || this.scrubbing || !this.visible || !this.onScreen) {
+    if (
+      small === null ||
+      this.playing ||
+      this.scrubbing ||
+      !this.visible ||
+      !this.onScreen ||
+      savingData()
+    ) {
       return;
     }
     const { from, to } = this.window;
@@ -1472,6 +1496,8 @@ export class WebcamTimelapseCard extends LitElement {
   private applyAspect(aspect: string | undefined): void {
     if (aspect) this.style.setProperty("--wtl-aspect", aspect);
     else this.style.removeProperty("--wtl-aspect");
+    const [width, height] = (aspect ?? "4 / 3").split(" / ").map(Number);
+    this.stageAspect = [width || 4, height || 3];
   }
 
   /** Which way the crop slides, or null when the chosen format cuts nothing. */
@@ -2028,10 +2054,17 @@ export class WebcamTimelapseCard extends LitElement {
     this.fullscreenControls = controls;
     this.fullscreenFrame = frame;
     this.zoom = NO_ZOOM;
+    this.fullscreenResize = new ResizeObserver((entries) => {
+      const width = Math.round(entries[0]?.contentRect.width ?? 0);
+      if (width === this.fullscreenRowWidth) return;
+      this.fullscreenRowWidth = width;
+      this.renderFullscreenControls();
+    });
+    this.fullscreenResize.observe(controls);
     // Full screen is worth the frame as stored; it replaces the copy on
     // screen once it has arrived, as the picture's own sharpening does.
     this.refineShown();
-    // And the day at the size a drag there shows.
+    // And the day's small copies, if playback or a drag stopped that.
     this.warmWindow();
     this.updateFullscreen();
     this.renderFullscreenControls();
@@ -2048,7 +2081,15 @@ export class WebcamTimelapseCard extends LitElement {
     const controls = this.fullscreenControls;
     if (!controls?.shadowRoot || !this.config) return;
     const slot = slotAt(this.index, this.position);
-    render(this.renderTimeRow(slot), controls.shadowRoot, { host: this });
+    // The ruler's labels spaced for this row, not for the card: the row is
+    // up to 960 px wide whatever the card's width. The transport and the
+    // clock share it, on the archive timeline too.
+    const row = this.fullscreenRowWidth;
+    const rulerWidth =
+      row > 0
+        ? Math.max(80, row - (row < 300 ? TIME_ROW_CHROME_NARROW_PX : TIME_ROW_CHROME_PX))
+        : this.rulerWidth;
+    render(this.renderTimeRow(slot, rulerWidth), controls.shadowRoot, { host: this });
   }
 
   private closeFullscreen = (): void => {
@@ -2057,6 +2098,9 @@ export class WebcamTimelapseCard extends LitElement {
     this.fullscreenLayer = undefined;
     this.fullscreenControls = undefined;
     this.fullscreenFrame = undefined;
+    this.fullscreenResize?.disconnect();
+    this.fullscreenResize = undefined;
+    this.fullscreenRowWidth = 0;
     this.zoom = NO_ZOOM;
     this.pointers.clear();
     if (this.tapTimer !== undefined) window.clearTimeout(this.tapTimer);
@@ -2857,11 +2901,11 @@ export class WebcamTimelapseCard extends LitElement {
    * The day timeline's second row: ‹ ▶ › and the scrubber over the day,
    * with the clock time of the frame on the right.
    */
-  private renderTimeRow(slot: number | null): TemplateResult {
+  private renderTimeRow(slot: number | null, rulerWidth = this.rulerWidth): TemplateResult {
     return html`
       <div class="timerow">
         ${this.renderTransport("mdi:chevron-left", "mdi:chevron-right")}
-        ${this.renderTimeline(slot)}
+        ${this.renderTimeline(slot, rulerWidth)}
         <span class="clock">
           ${slot === null ? "–" : formatClock(slot, this.timeZone, this.language)}
         </span>
@@ -2882,7 +2926,7 @@ export class WebcamTimelapseCard extends LitElement {
    * Dates sit above the bar and clock times below, both keyed off the
    * same percentage as the marks, so the three bands cannot drift apart.
    */
-  private renderTimeline(slot: number | null): TemplateResult {
+  private renderTimeline(slot: number | null, rulerWidth = this.rulerWidth): TemplateResult {
     // The stretch this scrubber covers, and the index rebased onto it, so
     // the ruler, the nights and the gap runs draw the day by being handed
     // the day. On the archive timeline both are simply the archive.
@@ -2893,7 +2937,7 @@ export class WebcamTimelapseCard extends LitElement {
     const fill = ((this.position - from) / last) * 100;
     const ticks = this.config?.show_dayticks === true;
     const { days, times } = ticks
-      ? this.rulerFor(view)
+      ? this.rulerFor(view, rulerWidth)
       : { days: [] as DayTick[], times: [] as TimeTick[] };
 
     // Independent of show_dayticks: night is context for the footage, not
@@ -3603,7 +3647,8 @@ export class WebcamTimelapseCard extends LitElement {
    */
   private get rulerWidth(): number {
     if (!this.config?.day_timeline) return this.trackWidth;
-    const chrome = this.trackWidth + 24 < 300 ? TIME_ROW_CHROME_NARROW_PX : TIME_ROW_CHROME_PX;
+    const chrome =
+      this.trackWidth + CARD_INSET_PX < 300 ? TIME_ROW_CHROME_NARROW_PX : TIME_ROW_CHROME_PX;
     return Math.max(80, this.trackWidth - chrome);
   }
 
@@ -3617,24 +3662,29 @@ export class WebcamTimelapseCard extends LitElement {
    * fifteen times a second during 8x playback, for a result that changes
    * only when the archive grows, the card is resized or, on the day
    * timeline, the playhead moves to another day.
+   *
+   * Two results are kept: the card's row and, while full screen is open,
+   * that row's, which is as wide as the screen allows. With one, the two
+   * would push each other out on every frame of playback.
    */
-  private rulerFor(view: FrameIndex): { days: DayTick[]; times: TimeTick[] } {
+  private rulerFor(view: FrameIndex, width: number): { days: DayTick[]; times: TimeTick[] } {
     const key = [
       view.t0,
       view.count,
       view.step,
-      Math.round(this.rulerWidth),
+      Math.round(width),
       this.timeZone,
       this.language,
     ].join("|");
-    if (this.rulerCache?.key !== key) {
-      this.rulerCache = {
-        key,
-        days: dayTicks(view, this.timeZone, this.language, this.rulerWidth),
-        times: timeTicks(view, this.timeZone, this.language, this.rulerWidth),
-      };
-    }
-    return this.rulerCache;
+    const held = this.rulerCache.find((entry) => entry.key === key);
+    if (held) return held;
+    const entry = {
+      key,
+      days: dayTicks(view, this.timeZone, this.language, width),
+      times: timeTicks(view, this.timeZone, this.language, width),
+    };
+    this.rulerCache = [entry, ...this.rulerCache].slice(0, 2);
+    return entry;
   }
 }
 

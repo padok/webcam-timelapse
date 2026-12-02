@@ -490,4 +490,10 @@ describe("the card size", () => {
     expect(size(await mount())).toBe(11);
     expect(size(await mount({ show_name: false }))).toBe(10);
   });
+
+  it("follows the stage's shape: a 16:9 stage is two units shorter", async () => {
+    const el = await mount({ show_name: false });
+    (el as Card & { noteFrameSize(w: number, h: number): void }).noteFrameSize(1920, 1080);
+    expect(size(el)).toBe(8);
+  });
 });

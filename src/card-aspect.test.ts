@@ -81,6 +81,14 @@ describe("the stage's shape", () => {
     expect(window.localStorage.getItem("webcam-timelapse:aspect:camera.street")).toBe("16 / 9");
   });
 
+  it("keeps the frame size when the config changes but the camera does not", () => {
+    const el = card();
+    el.noteFrameSize(3840, 2160);
+    el.setConfig({ type: `custom:${CARD_TAG}`, camera_entity: "camera.garden", title: "Garden" });
+    expect((el as unknown as { frameSize: unknown }).frameSize).toEqual([3840, 2160]);
+    expect(aspect(el)).toBe("16 / 9");
+  });
+
   it("ignores a frame without a size", () => {
     const el = card();
     el.noteFrameSize(0, 0);
