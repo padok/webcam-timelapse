@@ -314,7 +314,7 @@ A frame from a 4K camera is 3840 px wide, and a phone that decodes one for every
 
 - A small copy shows first, at once, and the copy that fits the picture replaces it as soon as it has arrived. Nothing goes blank in between.
 - While you drag the scrubber, the card shows the copy that fills the picture's width, without the screen's extra pixel density: 640 px in a card on a phone, up to 1920 px full screen. It sharpens when you let go.
-- While the picture holds still, the card fetches the day's 640 px copies ahead, so a first drag over the day finds them already there.
+- While the picture holds still, the card fetches the day's copies ahead (640 px in the card, the drag size full screen), so a first drag over the day finds them already there.
 - Playback uses the copy that fits, and the drag size above 4×, so the picture gets sharper when you stop. Full screen shows the frame as stored once it holds still.
 
 Nothing to set up. With an integration older than this card, the card asks for the frames as stored.

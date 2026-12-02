@@ -21,6 +21,7 @@ from custom_components.webcam_timelapse.const import (
     FRAME_SIZES,
     FRAMES_URL_BASE,
 )
+from custom_components.webcam_timelapse.websocket import useful_sizes
 
 from .conftest import fresh_result, make_entry, make_jpeg, setup_entry
 
@@ -359,3 +360,47 @@ async def test_a_capture_no_wider_than_the_smallest_size_makes_no_copy(
 
     assert frame_store.frame_path(coordinator.frames_dir, slot).is_file()
     assert not (coordinator.frames_dir / frame_store.SIZES_DIR).exists()
+
+
+# --- what the index offers ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("frame_size", "max_width", "expected"),
+    [
+        (None, 0, [640, 1280, 1920]),
+        ((3840, 2160), 0, [640, 1280, 1920]),
+        ((3840, 2160), 1024, [640]),  # 1280 and up: the stored frame under another URL
+        ((1280, 720), 0, [640]),
+        ((640, 480), 0, []),  # nothing narrower worth making
+        ((800, 600), 640, []),
+    ],
+)
+def test_useful_sizes(
+    frame_size: tuple[int, int] | None, max_width: int, expected: list[int]
+) -> None:
+    assert useful_sizes(frame_size, max_width) == expected
+
+
+async def test_the_index_reports_the_stored_frame_size(
+    hass: HomeAssistant, mock_fetch: AsyncMock
+) -> None:
+    """Read from the newest frame at start, so the export panel knows it at once."""
+    entry = await entry_with_frame(hass, webp(2000, 1000))
+    coordinator = entry.runtime_data
+    coordinator.frame_size = None
+    await coordinator.async_refresh()
+    assert coordinator.frame_size == (2000, 1000)
+
+    mock_fetch.return_value = fresh_result(make_jpeg(800, 450))
+    await coordinator.async_capture_now(allow_overwrite=True)
+    assert coordinator.frame_size == (800, 450)
+
+
+def test_a_copy_that_cannot_be_written_serves_the_frame_as_stored(
+    frames_dir: Path,
+) -> None:
+    frame_store.write_frame(frames_dir, SLOT, webp(2000))
+    with patch.object(views, "write_sized", side_effect=OSError("disk full")):
+        path = views.make_sized(frames_dir, SLOT, 640, 85)
+    assert path == frame_store.frame_path(frames_dir, SLOT)

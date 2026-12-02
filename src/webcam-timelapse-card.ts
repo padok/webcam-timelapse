@@ -111,7 +111,15 @@ import {
   windowAround,
 } from "./overlay-history";
 import { extentOf, sparkline } from "./sparkline";
-import { rank, sizedUrl, targetWidth, warmOrder, type Width, widthToShow } from "./sizes";
+import {
+  motionWidth,
+  rank,
+  sizedUrl,
+  targetWidth,
+  warmOrder,
+  type Width,
+  widthToShow,
+} from "./sizes";
 import { type NightBand, nightBands } from "./sun";
 import type { HomeAssistant, LovelaceCardEditor, WebcamTimelapseCardConfig } from "./types";
 import { formatExtent, formatSpan, prefersReducedMotion, safeImageUri } from "./utils";
@@ -775,8 +783,10 @@ export class WebcamTimelapseCard extends LitElement {
     }
     this.playing = !this.playing;
     this.reconcilePlayback();
-    // Stopped: the frame playback left on screen may be a smaller size.
+    // Stopped: the frame playback left on screen may be a smaller size,
+    // and the fetch-ahead that playback stopped can carry on.
     this.refineShown();
+    if (!this.playing) this.warmWindow();
   };
 
   /**
@@ -944,7 +954,12 @@ export class WebcamTimelapseCard extends LitElement {
       this.useLayerA = !this.useLayerA;
       this.shownSrc = incoming.src;
       this.updateFullscreen();
-      this.noteFrameSize(incoming.naturalWidth, incoming.naturalHeight);
+      // The stored frame's size, which a copy on screen does not show.
+      const stored = this.index.frame_size;
+      if (stored) this.noteFrameSize(stored[0], stored[1]);
+      else if (source.width === null) {
+        this.noteFrameSize(incoming.naturalWidth, incoming.naturalHeight);
+      }
       this.loadedPosition = position;
       this.shownWidth = source.width;
       this.frameError = undefined;
@@ -1079,6 +1094,9 @@ export class WebcamTimelapseCard extends LitElement {
         (candidate) => this.cacheFor(candidate).requested(sizedUrl(archived, candidate)),
       );
       sources.push({ url: sizedUrl(archived, width), archived: true, width });
+      // The frame as stored, when its copy cannot be had (a full disk the
+      // server could not write it to): a slower frame beats a missing one.
+      if (width !== null) sources.push({ url: archived, archived: true, width: null });
     }
     return sources;
   }
@@ -1113,7 +1131,20 @@ export class WebcamTimelapseCard extends LitElement {
 
   /** The smallest copies have a cache of their own; every other size shares one. */
   private cacheFor(width: Width): FrameCache {
-    return width !== null && width === this.index.sizes?.[0] ? this.smallFrames : this.frames;
+    return width !== null && (width === this.index.sizes?.[0] || width === this.warmWidth)
+      ? this.smallFrames
+      : this.frames;
+  }
+
+  /**
+   * The size fetched ahead: the smallest copy in the card, and in full
+   * screen the size a drag there shows (1920 on a laptop), so dragging
+   * full screen is as sharp as the screen asks from the first pass.
+   */
+  private get warmWidth(): Width {
+    const sizes = this.index.sizes ?? [];
+    if (sizes.length === 0) return null;
+    return this.showingFullscreen ? motionWidth(sizes, this.pictureCssWidth) : sizes[0]!;
   }
 
   /** Whether the frame is shown full screen, where it is sharpened up to the frame as stored. */
@@ -1164,12 +1195,12 @@ export class WebcamTimelapseCard extends LitElement {
    * stops it, and it picks up again the next time a frame is painted.
    */
   private warmWindow(): void {
-    const small = this.index.sizes?.[0];
-    if (small === undefined || this.playing || this.scrubbing || !this.visible || !this.onScreen) {
+    const small = this.warmWidth;
+    if (small === null || this.playing || this.scrubbing || !this.visible || !this.onScreen) {
       return;
     }
     const { from, to } = this.window;
-    const key = `${from}-${to}`;
+    const key = `${from}-${to}@${small}`;
     if (this.warmedWindow === key) return;
     this.warmedWindow = key;
     const token = ++this.warmToken;
@@ -1817,6 +1848,8 @@ export class WebcamTimelapseCard extends LitElement {
     // Full screen is worth the frame as stored; it replaces the copy on
     // screen once it has arrived, as the picture's own sharpening does.
     this.refineShown();
+    // And the day at the size a drag there shows.
+    this.warmWindow();
     this.updateFullscreen();
     layer.focus();
   }

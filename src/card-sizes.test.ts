@@ -47,6 +47,7 @@ const frame = (position: number, width?: number): string =>
 function network() {
   const requested: string[] = [];
   const pending = new Map<string, () => void>();
+  const failing = new Map<string, () => void>();
   const blobFor = new Map<string, string>();
   let blobs = 0;
   vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:${++blobs}`);
@@ -59,6 +60,7 @@ function network() {
         blobFor.set(path, `blob:${blobs + 1}`);
         resolve(new Response(new Blob(["webp"])));
       });
+      failing.set(path, () => resolve(new Response(null, { status: 500 })));
     });
   };
   const answer = async (path: string): Promise<void> => {
@@ -68,7 +70,14 @@ function network() {
     respond();
     await flush();
   };
-  return { requested, pending, blobFor, fetchWithAuth, answer };
+  const fail = async (path: string): Promise<void> => {
+    const respond = failing.get(path);
+    if (!respond) throw new Error(`${path} was not requested; asked for ${requested.join(", ")}`);
+    pending.delete(path);
+    respond();
+    await flush();
+  };
+  return { requested, pending, blobFor, fetchWithAuth, answer, fail };
 }
 
 async function flush(): Promise<void> {
@@ -321,5 +330,32 @@ describe("frame sizes", () => {
       frame(newest - 2, 640),
     ]);
     vi.unstubAllGlobals();
+  });
+
+  it("falls back to the frame as stored when its copy fails", async () => {
+    const el = await mount();
+    const newest = COUNT - 1;
+    await net.fail(frame(newest, 640));
+    await net.answer(frame(newest));
+    await el.updateComplete;
+    expect(shown(el)).toBe(net.blobFor.get(frame(newest)));
+  });
+
+  it("gives the export panel the stored frame's size, not the copy's", async () => {
+    const el = await mount({}, { ...INDEX, frame_size: [3840, 2160] });
+    await net.answer(frame(COUNT - 1, 640));
+    await el.updateComplete;
+    expect((el as unknown as { frameSize: [number, number] }).frameSize).toEqual([3840, 2160]);
+  });
+
+  it("fetches the day ahead at the full-screen drag size once full screen opens", async () => {
+    const el = await mount();
+    const newest = COUNT - 1;
+    await net.answer(frame(newest, 640));
+    await net.answer(frame(newest, 1280));
+    root(el).querySelector<HTMLElement>(".layers")!.click();
+    await flush();
+    // happy-dom's window is 1024 x 768: a drag full screen shows 1280.
+    expect(net.requested).toContain(frame(newest - 1, 1280));
   });
 });

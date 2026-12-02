@@ -30,6 +30,12 @@ export interface FrameIndex {
    * for every frame as stored.
    */
   sizes?: number[];
+  /**
+   * Width and height of the frames as stored, for the export panel: the
+   * card may only ever load the smaller copies. Absent from an older
+   * integration, null before the first frame.
+   */
+  frame_size?: [number, number] | null;
 }
 
 export const EMPTY_INDEX: FrameIndex = {

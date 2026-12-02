@@ -96,7 +96,13 @@ def make_sized(frames_dir: Path, slot: int, width: int, quality: int) -> Path | 
         encoded = encode_webp(raw, width, quality)
     except ImageDecodeError:
         return original
-    write_sized(frames_dir, slot, width, encoded.data)
+    try:
+        write_sized(frames_dir, slot, width, encoded.data)
+    except OSError:
+        # Most likely a full disk, the moment the disk-space rule exists
+        # for: serve the frame as stored rather than fail the request.
+        _LOGGER.debug("No %s px copy of slot %s could be written", width, slot)
+        return original
     if not original.is_file():
         sized.unlink(missing_ok=True)
         return None
@@ -112,6 +118,16 @@ class FrameView(HomeAssistantView):
     def __init__(self) -> None:
         """Set up the limit on copies made at once."""
         self._making = asyncio.Semaphore(_MAKING_AT_ONCE)
+
+    def _copy_made(self, job: asyncio.Future[Path | None]) -> None:
+        """Give the slot back, and take the job's error if its request is gone.
+
+        A request cancelled mid-copy no longer awaits the job, so an error
+        raised in it would otherwise be logged as never retrieved.
+        """
+        self._making.release()
+        if not job.cancelled():
+            job.exception()
 
     async def get(
         self, request: web.Request, entry_id: str, name: str
@@ -150,7 +166,7 @@ class FrameView(HomeAssistantView):
                     width,
                     coordinator.quality,
                 )
-                job.add_done_callback(lambda _: self._making.release())
+                job.add_done_callback(self._copy_made)
                 path = await asyncio.shield(job)
         if path is None or not await hass.async_add_executor_job(path.is_file):
             raise web.HTTPNotFound
