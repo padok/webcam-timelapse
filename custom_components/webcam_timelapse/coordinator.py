@@ -8,6 +8,7 @@ import logging
 import zlib
 from collections.abc import Callable, Mapping
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -54,7 +55,7 @@ from .const import (
 )
 from .disk_guard import disk_usage, get_guard
 from .disk_policy import gb_to_bytes, prune_to_size
-from .encode import ImageDecodeError, encode_webp, image_size, measure_luma
+from .encode import ImageDecodeError, encode_webp, frame_size, measure_luma
 from .lights import CaptureLights, lights_mode, lights_window
 from .schedule import active_hours, is_active
 
@@ -440,9 +441,22 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._last_digest = result.digest
             self._clear_offline_issue()
 
+            small = FRAME_SIZES[0]
             try:
+                # The smallest copy is what a drag on the card's scrubber
+                # shows. Made now, from the image already decoded, it is
+                # there before anyone scrubs; the frame view would otherwise
+                # make it on the first request, which on a small board takes
+                # longer than the card's whole budget for a frame. Larger
+                # copies stay on request: they are asked for one at a time.
                 frame = await self.hass.async_add_executor_job(
-                    encode_webp, result.raw, self.max_width, self.quality
+                    partial(
+                        encode_webp,
+                        result.raw,
+                        self.max_width,
+                        self.quality,
+                        copy_width=small,
+                    )
                 )
             except ImageDecodeError as err:
                 raise UpdateFailed(
@@ -451,31 +465,23 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     translation_placeholders={"error": str(err)},
                 ) from err
 
-            small = FRAME_SIZES[0]
-            raw = result.raw
-
             def _persist() -> None:
                 frame_store.write_frame(self.frames_dir, slot, frame.data)
                 frame_store.append_luma(self.frames_dir, slot, frame.luma)
-                # The smallest copy is what a drag on the card's scrubber
-                # shows. Made now, from the image already in memory, it is
-                # there before anyone scrubs; the frame view would otherwise
-                # make it on the first request, which on a small board takes
-                # longer than the card's whole budget for a frame. Larger
-                # copies stay on request: they are asked for one at a time.
-                if frame.width > small:
-                    try:
-                        copy = encode_webp(raw, small, self.quality)
-                        sized = frame_store.write_sized(
-                            self.frames_dir, slot, small, copy.data
-                        )
-                        # The disk-space rule runs on other threads: a frame
-                        # pruned while its copy was encoded takes the copy
-                        # with it, as the frame view's copies do.
-                        if not frame_store.frame_path(self.frames_dir, slot).is_file():
-                            sized.unlink(missing_ok=True)
-                    except (ImageDecodeError, OSError) as err:
-                        _LOGGER.debug("No %s px copy of slot %s: %s", small, slot, err)
+                if frame.copy is None:
+                    return
+                try:
+                    sized = frame_store.write_sized(
+                        self.frames_dir, slot, small, frame.copy
+                    )
+                except OSError as err:
+                    _LOGGER.debug("No %s px copy of slot %s: %s", small, slot, err)
+                    return
+                # The disk-space rule runs on other threads: a frame pruned
+                # while its copy was written takes the copy with it, as the
+                # frame view's copies do.
+                if not frame_store.frame_path(self.frames_dir, slot).is_file():
+                    sized.unlink(missing_ok=True)
 
             await self.hass.async_add_executor_job(_persist)
 
@@ -572,7 +578,7 @@ class WebcamTimelapseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 raw = frame_store.read_frame(self.frames_dir, slots[-1])
                 if raw is not None:
                     with contextlib.suppress(ImageDecodeError):
-                        self.frame_size = image_size(raw)
+                        self.frame_size = frame_size(raw)
 
             return {
                 "index": frame_store.build_index(slots, self.step),

@@ -13,7 +13,8 @@ the auth middleware turns away a request without a valid token before
 frame for every frame of playback. The copy is made once, on the first
 request, and kept next to the archive (``sizes/<width>/``), where pruning
 deletes it together with its frame. A width at or above the frame's own,
-or above the largest size, serves the frame as stored.
+or above the largest size, or a frame less than twice the copy's width
+(``worth_copying``), serves the frame as stored.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
 from .const import DOMAIN, FRAME_EXTENSION, FRAME_SIZES, FRAMES_URL_BASE
-from .encode import ImageDecodeError, encode_webp, image_width
+from .encode import ImageDecodeError, encode_webp, frame_size, worth_copying
 from .frame_store import frame_path, sized_path, write_sized
 
 _LOGGER = logging.getLogger(__name__)
@@ -55,8 +56,8 @@ def snap_width(requested: str | None, max_width: int) -> int | None:
 
     Snapped up, so the copy is never narrower than asked for. Anything
     that is not a positive whole number, a width above the largest size,
-    and a size the archive's own width limit (``max_width``) already
-    meets or undercuts, all mean the stored frame.
+    and a size the archive's own width limit (``max_width``) makes not
+    worth a copy, all mean the stored frame.
     """
     # ASCII digits only and short: str.isdigit() also accepts "²", which
     # int() rejects, and a few thousand digits exceed int()'s string limit.
@@ -68,7 +69,7 @@ def snap_width(requested: str | None, max_width: int) -> int | None:
     ):
         return None
     width = next((size for size in FRAME_SIZES if size >= int(requested)), None)
-    if width is None or (max_width > 0 and width >= max_width):
+    if width is None or (max_width > 0 and not worth_copying(max_width, width)):
         return None
     return width
 
@@ -77,8 +78,8 @@ def make_sized(frames_dir: Path, slot: int, width: int, quality: int) -> Path | 
     """The copy of ``slot`` at ``width``, made if it is not there yet.
 
     Blocking; run in the executor. Returns the stored frame instead when it
-    is no wider than ``width`` (no copy is made for it, and none is ever
-    upscaled), and None when the frame is gone. A frame pruned while its
+    is not worth a copy that wide (``worth_copying``; nothing is ever
+    upscaled either), and None when the frame is gone. A frame pruned while its
     copy was being made takes the copy with it, so no copy outlives its
     frame.
     """
@@ -91,7 +92,7 @@ def make_sized(frames_dir: Path, slot: int, width: int, quality: int) -> Path | 
     except OSError:
         return None
     try:
-        if image_width(raw) <= width:
+        if not worth_copying(frame_size(raw)[0], width):
             return original
         encoded = encode_webp(raw, width, quality)
     except ImageDecodeError:

@@ -174,3 +174,22 @@ def test_decode_frame_crops_before_resizing() -> None:
 
     scaled = decode_frame(data, (45, 45), 1.0, (1.0, 0.5))
     assert scaled.size == (45, 45)
+
+
+def test_a_copy_comes_from_the_same_decode() -> None:
+    frame = encode_webp(jpeg(1600, 900), max_width=0, quality=78, copy_width=640)
+    assert frame.copy is not None
+    with Image.open(io.BytesIO(frame.copy)) as copy:
+        assert copy.size == (640, 360)
+
+
+def test_no_copy_for_a_frame_less_than_twice_as_wide() -> None:
+    assert (
+        encode_webp(jpeg(1200, 900), max_width=0, quality=78, copy_width=640).copy
+        is None
+    )
+    assert (
+        encode_webp(jpeg(1600, 900), max_width=1024, quality=78, copy_width=640).copy
+        is None
+    )
+    assert encode_webp(jpeg(1600, 900), max_width=0, quality=78).copy is None

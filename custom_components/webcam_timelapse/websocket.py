@@ -33,16 +33,17 @@ from .const import (
     FRAME_SIZES,
     FRAMES_URL_BASE,
 )
+from .encode import worth_copying
 from .export import EXPORT_FIELDS, ExportError, ExportOptions, async_get_exporter
 
 
 def useful_sizes(frame_size: tuple[int, int] | None, max_width: int) -> list[int]:
-    """The copy widths worth offering: narrower than the frames and their limit."""
+    """The copy widths worth offering for these frames and their width limit."""
     return [
         size
         for size in FRAME_SIZES
-        if (frame_size is None or size < frame_size[0])
-        and (max_width <= 0 or size < max_width)
+        if (frame_size is None or worth_copying(frame_size[0], size))
+        and (max_width <= 0 or worth_copying(max_width, size))
     ]
 
 
@@ -167,11 +168,12 @@ async def websocket_index(
             "retention_days": coordinator.data["retention_days"],
             "online": coordinator.data["online"],
             "newest_slot": coordinator.data["newest_slot"],
-            # Widths `?w=` serves smaller copies at, only those narrower
-            # than the stored frames and the archive's own width limit: any
-            # other is the frame as stored under a second URL. A card that
-            # finds no `sizes` (an older integration) asks for the frames as
-            # stored.
+            # Widths `?w=` serves smaller copies at, only those the stored
+            # frames and the archive's own width limit are worth a copy for
+            # (at least twice as wide): any other is the frame as stored
+            # under a second URL. A card that finds no `sizes` (an older
+            # integration, or the default 1024 px archive) asks for the
+            # frames as stored.
             "sizes": useful_sizes(coordinator.frame_size, coordinator.max_width),
             # The stored frames' size, for the export panel: the card may
             # only ever load the smaller copies.

@@ -86,6 +86,25 @@ def _size_dirs(frames_dir: Path) -> list[Path]:
         return [Path(entry.path) for entry in entries if entry.name.isdigit()]
 
 
+def _copy_bytes(size_dirs: list[Path]) -> dict[int, int]:
+    """Bytes of the copies each slot has, summed over the ``sizes/<width>`` folders.
+
+    One listing per folder: most slots have no copy at most widths, and a
+    stat per slot and width would mostly look for files that are not there.
+    """
+    total: dict[int, int] = {}
+    for size_dir in size_dirs:
+        with contextlib.suppress(OSError), os.scandir(size_dir) as entries:
+            for entry in entries:
+                stem = entry.name.removesuffix(FRAME_SUFFIX)
+                if stem == entry.name or not stem.isdigit():
+                    continue  # a temporary file or a stranger
+                with contextlib.suppress(OSError):
+                    slot = int(stem)
+                    total[slot] = total.get(slot, 0) + entry.stat().st_size
+    return total
+
+
 def write_frame(frames_dir: Path, slot: int, data: bytes) -> Path:
     """Write one frame atomically and return its path.
 
@@ -161,17 +180,14 @@ def frame_sizes(frames_dir: Path, slots: list[int]) -> list[tuple[int, int]]:
     they are deleted with it, so the size cap and the disk-space rule
     count what deleting it frees, and do not prune further than needed.
     """
-    size_dirs = _size_dirs(frames_dir)
+    copies = _copy_bytes(_size_dirs(frames_dir))
     sizes: list[tuple[int, int]] = []
     for slot in slots:
         try:
             size = frame_path(frames_dir, slot).stat().st_size
         except OSError:
             continue
-        for size_dir in size_dirs:
-            with contextlib.suppress(OSError):
-                size += (size_dir / f"{slot}{FRAME_SUFFIX}").stat().st_size
-        sizes.append((slot, size))
+        sizes.append((slot, size + copies.get(slot, 0)))
     return sizes
 
 

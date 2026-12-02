@@ -43,31 +43,26 @@ class EncodedFrame(NamedTuple):
     #: is already decoded — recovering it later would mean re-reading and
     #: re-decoding every frame on disk.
     luma: int
+    #: The smaller copy asked for with ``copy_width``, or None when the
+    #: frame is not worth one (see :func:`worth_copying`).
+    copy: bytes | None = None
 
 
-def image_size(raw: bytes) -> tuple[int, int]:
-    """Pixel width and height of an encoded image, read from its header alone.
-
-    Raises:
-        ImageDecodeError: The payload is not an image Pillow can identify.
-    """
-    try:
-        with Image.open(io.BytesIO(raw)) as image:
-            return int(image.width), int(image.height)
-    except (UnidentifiedImageError, OSError) as err:
-        raise ImageDecodeError(str(err)) from err
+#: A copy is made only for a frame at least this many times its width.
+#: Narrower, it saves too little decoding to pay for its disk: a 640 px
+#: copy of a 1024 px frame (the default width) is about half the frame's
+#: bytes, while a 4K frame's is about a tenth.
+COPY_MIN_SCALE = 2
 
 
-def image_width(raw: bytes) -> int:
-    """Pixel width of an encoded image, read from its header alone.
-
-    Raises:
-        ImageDecodeError: The payload is not an image Pillow can identify.
-    """
-    return image_size(raw)[0]
+def worth_copying(stored_width: int, width: int) -> bool:
+    """Whether a frame ``stored_width`` wide is worth a copy ``width`` wide."""
+    return stored_width >= COPY_MIN_SCALE * width
 
 
-def encode_webp(raw: bytes, max_width: int, quality: int) -> EncodedFrame:
+def encode_webp(
+    raw: bytes, max_width: int, quality: int, *, copy_width: int = 0
+) -> EncodedFrame:
     """Convert an arbitrary still image to a (optionally downscaled) WebP.
 
     Args:
@@ -75,6 +70,8 @@ def encode_webp(raw: bytes, max_width: int, quality: int) -> EncodedFrame:
         max_width: Target width in pixels, or ``0`` to keep the native
             width. Images already narrower than this are never upscaled.
         quality: WebP quality, 0-100.
+        copy_width: Also encode a copy this wide, from the image already
+            decoded, when the frame is worth one; ``0`` for none.
 
     Returns:
         An :class:`EncodedFrame`.
@@ -115,7 +112,21 @@ def encode_webp(raw: bytes, max_width: int, quality: int) -> EncodedFrame:
 
             buffer = io.BytesIO()
             rgb.save(buffer, "WEBP", quality=quality, method=_WEBP_METHOD)
-            return EncodedFrame(buffer.getvalue(), rgb.width, rgb.height, luma)
+
+            copy = None
+            if copy_width > 0 and worth_copying(rgb.width, copy_width):
+                # From the stored size, as the frame view makes its copies,
+                # so a copy looks the same whichever of the two made it.
+                small = rgb.copy()
+                small.thumbnail(
+                    (copy_width, copy_width * _HEIGHT_HEADROOM),
+                    Image.Resampling.LANCZOS,
+                )
+                copy_buffer = io.BytesIO()
+                small.save(copy_buffer, "WEBP", quality=quality, method=_WEBP_METHOD)
+                copy = copy_buffer.getvalue()
+
+            return EncodedFrame(buffer.getvalue(), rgb.width, rgb.height, luma, copy)
     except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as err:
         raise ImageDecodeError(str(err)) from err
 

@@ -71,7 +71,9 @@ def url(entry: Any, query: str = "") -> str:
         ("1920", 0, 1920),
         ("1921", 0, None),  # above the largest: the stored frame
         ("1280", 1024, None),  # the archive is already 1024 wide at most
-        ("640", 1024, 640),
+        ("640", 1024, None),  # 1024 px frames are not worth a 640 px copy
+        ("640", 1280, 640),
+        ("1280", 1920, None),  # nor 1920 px frames a 1280 px one
         ("640", 640, None),
         (None, 0, None),
         ("", 0, None),
@@ -143,6 +145,20 @@ async def test_never_upscales_or_copies_a_narrower_frame(
 
     assert await response.read() == frame
     assert not frame_store.sized_path(entry.runtime_data.frames_dir, SLOT, 640).exists()
+
+
+async def test_no_copy_of_a_frame_less_than_twice_its_width(
+    hass: HomeAssistant, hass_client, mock_fetch: AsyncMock
+) -> None:
+    """A 640 px copy of a 1024 px frame would save little and cost half the disk."""
+    frame = webp(1024)
+    entry = await entry_with_frame(hass, frame)
+    client = await hass_client()
+
+    response = await client.get(url(entry, "?w=640"))
+
+    assert await response.read() == frame
+    assert not (entry.runtime_data.frames_dir / frame_store.SIZES_DIR).exists()
 
 
 async def test_a_width_limited_archive_serves_its_frames_for_larger_sizes(
@@ -333,8 +349,8 @@ async def test_a_capture_makes_the_smallest_copy_too(
     hass: HomeAssistant, mock_fetch: AsyncMock
 ) -> None:
     """The copy a drag on the scrubber shows is there before anyone asks."""
-    mock_fetch.return_value = fresh_result(make_jpeg(800, 450))
-    entry = make_entry()
+    mock_fetch.return_value = fresh_result(make_jpeg(1600, 900))
+    entry = make_entry(**{CONF_MAX_WIDTH: 0})
     assert await setup_entry(hass, entry)
     coordinator = entry.runtime_data
 
@@ -348,11 +364,22 @@ async def test_a_capture_makes_the_smallest_copy_too(
         assert not frame_store.sized_path(coordinator.frames_dir, slot, width).exists()
 
 
-async def test_a_capture_no_wider_than_the_smallest_size_makes_no_copy(
-    hass: HomeAssistant, mock_fetch: AsyncMock
+@pytest.mark.parametrize(
+    ("camera", "max_width"),
+    [
+        ((320, 240), 0),  # narrower than the copy itself
+        ((1200, 900), 0),  # less than twice its width
+        ((3840, 2160), 1024),  # the default width limit
+    ],
+)
+async def test_a_capture_not_worth_a_copy_makes_none(
+    hass: HomeAssistant,
+    mock_fetch: AsyncMock,
+    camera: tuple[int, int],
+    max_width: int,
 ) -> None:
-    mock_fetch.return_value = fresh_result(make_jpeg(320, 240))
-    entry = make_entry()
+    mock_fetch.return_value = fresh_result(make_jpeg(*camera))
+    entry = make_entry(**{CONF_MAX_WIDTH: max_width})
     assert await setup_entry(hass, entry)
     coordinator = entry.runtime_data
 
@@ -370,8 +397,11 @@ async def test_a_capture_no_wider_than_the_smallest_size_makes_no_copy(
     [
         (None, 0, [640, 1280, 1920]),
         ((3840, 2160), 0, [640, 1280, 1920]),
-        ((3840, 2160), 1024, [640]),  # 1280 and up: the stored frame under another URL
+        ((3840, 2160), 1024, []),  # the default limit: no copy is worth it
+        ((3840, 2160), 1920, [640]),
+        ((1920, 1080), 0, [640]),
         ((1280, 720), 0, [640]),
+        ((1024, 768), 0, []),
         ((640, 480), 0, []),  # nothing narrower worth making
         ((800, 600), 640, []),
     ],
