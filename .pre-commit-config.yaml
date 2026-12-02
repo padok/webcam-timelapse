@@ -18,10 +18,10 @@ repos:
       - id: ruff-format
 
   # mypy runs from the repo's venv, the one CONTRIBUTING sets up, so it checks
-  # against the Home Assistant that PHACC pins for the tests and CI. A
+  # against the Home Assistant the tests run on (the one PHACC pins). A
   # mirrors-mypy env installs the newest Home Assistant instead, and building
-  # it inside a commit fails: habluetooth ships only an sdist for Python 3.14,
-  # and its poetry-core build breaks on the GIT_DIR that git exports to hooks.
+  # it inside a commit fails: habluetooth 7.2.2 ships only an sdist, and its
+  # poetry-core build breaks on the GIT_DIR that git exports to hooks.
   # Whole package, like the gate and CI, so a change in one module is checked
   # against its callers in the others.
   - repo: local

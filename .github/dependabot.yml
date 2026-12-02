@@ -104,12 +104,8 @@ updates:
         applies-to: security-updates
         patterns: ["*"]
     ignore:
-      # Hand-synced to the `==` pins in requirements_test.txt. If Dependabot
-      # bumped these independently the local hook would lint with a different
-      # ruleset than CI — exactly the drift the pins exist to prevent.
+      # Hand-synced to the `==` pin in requirements_test.txt. If Dependabot
+      # bumped it independently the local hook would lint with a different
+      # ruleset than CI — exactly the drift the pin exists to prevent. The
+      # mypy hook runs the venv's mypy, so it has no rev to bump.
       - dependency-name: "https://github.com/astral-sh/ruff-pre-commit"
-      - dependency-name: "https://github.com/pre-commit/mirrors-mypy"
-      # A hook's `additional_dependencies` are parsed as dependencies in their
-      # OWN right — the repo-URL ignores above do not cover them.
-      - dependency-name: "homeassistant"
-      - dependency-name: "voluptuous"
