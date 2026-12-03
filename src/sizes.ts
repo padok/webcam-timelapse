@@ -57,6 +57,20 @@ export function motionWidth(sizes: readonly number[], cssPixels: number): Width 
   return fitWidth(sizes, cssPixels, 1) ?? sizes[sizes.length - 1]!;
 }
 
+/** Copies are made up to this width; a camera with a copy this wide stores wider frames than that. */
+export const LARGEST_COPY = 1920;
+
+/**
+ * The widest frame playback may ask for when the picture wants more than
+ * every copy: the original when it is no wider than the largest copy size
+ * (the camera then has no copy that wide, and its frames are cheap), else
+ * the largest copy.
+ */
+function playbackCap(sizes: readonly number[]): Width {
+  const largest = sizes[sizes.length - 1]!;
+  return largest >= LARGEST_COPY ? largest : null;
+}
+
 /** What the picture should end up showing, given what it is doing. */
 export function targetWidth(state: {
   sizes: readonly number[];
@@ -73,9 +87,14 @@ export function targetWidth(state: {
   if (sizes.length === 0) return null;
   if (state.scrubbing) return motionWidth(sizes, state.cssPixels);
   if (state.playing) {
+    // Never the frame as stored while playing: a 4K or wider original decodes
+    // to 30 MB or more and arrives several times a second, which ran Firefox
+    // into gigabytes and its "page is slowing down" notice (full screen,
+    // zoomed, several cards playing). The largest copy is plenty in motion;
+    // the picture sharpens to the original once it stops.
     return state.speed > SMALL_ABOVE_SPEED
       ? motionWidth(sizes, state.cssPixels)
-      : fitWidth(sizes, state.cssPixels, state.pixelRatio);
+      : (fitWidth(sizes, state.cssPixels, state.pixelRatio) ?? playbackCap(sizes));
   }
   if (state.fullscreen) return null;
   return fitWidth(sizes, state.cssPixels, state.pixelRatio);

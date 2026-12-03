@@ -67,6 +67,24 @@ describe("targetWidth", () => {
     expect(targetWidth({ ...laptop, playing: false })).toBeNull();
   });
 
+  it("never plays the frame as stored, however wide the picture or the zoom", () => {
+    // Full screen on a HiDPI laptop, and zoomed in 4x there: wider than every copy.
+    const wide = { ...base, cssPixels: 1536, pixelRatio: 2 };
+    expect(targetWidth({ ...wide, playing: true })).toBe(SIZES[SIZES.length - 1]);
+    expect(targetWidth({ ...wide, playing: true, fullscreen: true, cssPixels: 1536 * 4 })).toBe(
+      SIZES[SIZES.length - 1],
+    );
+    // Stopped, full screen still sharpens to the original.
+    expect(targetWidth({ ...wide, playing: false, fullscreen: true })).toBeNull();
+  });
+
+  it("plays the original of a camera that has no copy as wide as the largest size", () => {
+    // A 1280 px camera only has the 640 copy: its original is cheap and sharper.
+    const wide = { ...base, sizes: [640], cssPixels: 1536, pixelRatio: 2 };
+    expect(targetWidth({ ...wide, playing: true })).toBeNull();
+    expect(targetWidth({ ...wide, sizes: [640, 1280], playing: true })).toBeNull();
+  });
+
   it("drops to the smallest size at high speeds", () => {
     expect(targetWidth({ ...base, playing: true, speed: SMALL_ABOVE_SPEED })).toBe(1280);
     expect(targetWidth({ ...base, playing: true, speed: SMALL_ABOVE_SPEED * 2 })).toBe(640);
